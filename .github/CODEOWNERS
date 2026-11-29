@@ -1,0 +1,11 @@
+# In folders/files ko chhoone wala har PR @tbcrafay (lead) ki manzoori ke baghair merge nahi hoga,
+# jab main ke rule mein "Require review from Code Owners" on ho.
+# Wajah: contracts sab hisson ki zubaan hain, database app ka design hai, migrations ek zanjeer hain,
+# aur nayi library sab ki machines par asar karti hai. Badlao chahiye to pehle group mein darkhwast.
+
+/src/mailonix/contracts/   @tbcrafay
+/src/mailonix/db/          @tbcrafay
+/alembic/                  @tbcrafay
+/alembic.ini               @tbcrafay
+/pyproject.toml            @tbcrafay
+/.github/                  @tbcrafay
