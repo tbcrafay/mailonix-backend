@@ -1,0 +1,49 @@
+# Fusion (score) aur policy (faisla) ki saari values. Code mein koi value nahi; sab yahan.
+# Ghalat naam ya ghalat tarteeb par gateway shuru hote hi saaf error deta hai.
+# Yeh values har scan ke config_version (fingerprint) mein shamil hain.
+# Aage (WP6) admin portal se bina restart badalne ke liye yeh database ki settings table mein jayengi.
+#
+# BAAD MEIN DEKHNE WALE FAISLAY (2026-11-29, Claude ne chune, Rafay inspect karega):
+#   - weights sab 1.0 (S14 mein data se seekhe jayenge)
+#   - thresholds 30 / 60 / 80
+#   - high = deliver + banner + strip_links; critical = quarantine
+#   - koi check "ok" na de = unscanned = deliver + unscanned_banner (fail-open)
+
+[weights]
+# Score mein har check ki baat kitni maani jaye. 0 = check chalega lekin score par asar nahi.
+header_auth  = 1.0
+threat_intel = 1.0
+links        = 1.0
+attachments  = 1.0
+behaviour    = 1.0
+intent       = 1.0
+default      = 1.0   # jis check ka weight upar na likha ho (maslan naya check, ya test checks)
+
+[thresholds]
+# score >= yeh value to woh verdict. Is se kam = low.  0 < medium < high < critical <= 100
+medium   = 30
+high     = 60
+critical = 80
+
+# Har verdict par kya karna hai. action: deliver | quarantine | block
+# remediations: banner | strip_links | isolate_attachment | unscanned_banner  (WP5 lagayega)
+[policy.low]
+action = "deliver"
+remediations = []
+
+[policy.medium]
+action = "deliver"
+remediations = ["banner"]
+
+[policy.high]
+action = "deliver"
+remediations = ["banner", "strip_links"]
+
+[policy.critical]
+action = "quarantine"
+remediations = []
+
+[policy.unscanned]
+# Scan fail ya koi check "ok" na de (SRS FR-8.9: fail-open). Admin isay "quarantine" kar sakta hai.
+action = "deliver"
+remediations = ["unscanned_banner"]

@@ -87,6 +87,29 @@ python scripts/replay_eml.py tests/samples/04_reply_to_mismatch.eml --client-ip 
 - `--client-ip`/`--helo` XCLIENT se jate hain; sirf `LAB_TRUST_XCLIENT=true` aur apni machine se mane jate hain.
 - `ACCEPT_DOMAINS`: sirf in domains ki email. Laptop par khaali; VPS par apna domain lazmi (open relay nahi).
 
+## Poora safar: faisla, database, inbox (G1.3)
+
+Proxy har email par `ScanPipeline` chalata hai: saare checks ek saath (har ek ka timeout) -> fusion (score 0-100)
+-> policy (verdict + action) -> database mein save -> `deliver` ho to Mailpit, `quarantine` ho to nahi.
+
+```powershell
+# Terminal 1 (Docker on ho: Postgres + Mailpit)
+python -m mailonix.gateway.smtp_server
+# Terminal 2
+python scripts/replay_eml.py tests/samples
+python scripts/show_scans.py -n 3        # database se aakhri scans, har check ke Signal samet
+```
+
+- Inbox: http://localhost:8025. Har email par `X-Mailonix-Score` aur `X-Mailonix-Verdict` headers (FR-8.7).
+  Banner aur links hatana abhi nahi (WP5); email ka andar ka hissa nahi badalta.
+- Weights, thresholds aur policy table: `config/fusion.toml` (code mein nahi).
+- Koi check "ok" na de, ya scan `SCAN_TIMEOUT_SECONDS` se zyada le: `unscanned`, email phir bhi jati hai (fail-open).
+- **Toota check dikhana (lab/demo):** `.env` mein `TEST_CHECKS=broken_check` (ya `slow_check`). Scan phir bhi poora
+  hota hai aur us ka naam `unavailable` mein aata hai. Kaam ke baad khaali kar do.
+- **Hold lamba ho** (replay mein `hold` sau ms se zyada): proxy ki har line mein `scan_ms`, `save_ms`, `deliver_ms`
+  alag aate hain. Delivery sust ho to `python scripts/time_smtp.py` Mailpit (ya kisi bhi SMTP server) ke saath har
+  marhale (connect, EHLO, DATA) ka waqt dikhata hai.
+
 ## Checks
 
 Har check `ParsedEmail` leta hai aur `Signal` deta hai. Saancha `src/mailonix/checks/base.py` mein, list `registry.py` mein.
@@ -113,9 +136,9 @@ $env:DISABLED_CHECKS="intent"; python scripts/show_checks.py; Remove-Item Env:DI
 
 | Cheez | Kahan |
 | --- | --- |
-| PostgreSQL | `localhost:5433` (user/pass/db: `mailonix`) |
+| PostgreSQL | `127.0.0.1:5433` (user/pass/db: `mailonix`) |
 | Mailpit inbox (web) | http://localhost:8025 |
-| Mailpit SMTP | `localhost:1025` |
+| Mailpit SMTP | `127.0.0.1:1025` |
 
 ```powershell
 docker compose ps                       # dono "healthy"/"running"

@@ -27,6 +27,7 @@ from .behaviour import BehaviourCheck
 from .header_auth import HeaderAuthCheck
 from .intent import IntentCheck
 from .links import LinksCheck
+from .testing import BrokenCheck, SlowCheck
 from .threat_intel import ThreatIntelCheck
 
 # Tarteeb = SRS ke groups A se F. Checks ek saath chalte hain, tarteeb sirf parhne ke liye.
@@ -38,6 +39,9 @@ ALL_CHECKS: tuple[type[Check], ...] = (
     BehaviourCheck,     # E (placeholder)
     IntentCheck,        # F (placeholder)
 )
+
+# Sirf TEST_CHECKS setting se chalte hain (lab/demo: "ek check toot jaye to bhi scan poora").
+TEST_ONLY_CHECKS: dict[str, type[Check]] = {c.name: c for c in (BrokenCheck, SlowCheck)}
 
 
 @dataclass(frozen=True)
@@ -91,9 +95,16 @@ def load_checks(
 
     checks = tuple(cls(config.get(cls.name)) for cls in classes if cls.name not in disabled)
 
+    test_names = settings.test_check_names
+    unknown_test = set(test_names) - set(TEST_ONLY_CHECKS)
+    if unknown_test:
+        raise CheckConfigError(f"TEST_CHECKS mein anjaan naam: {sorted(unknown_test)}. Jaiz: {sorted(TEST_ONLY_CHECKS)}")
+    checks += tuple(TEST_ONLY_CHECKS[n]() for n in sorted(test_names))
+
     snapshot = {
         "checks": {c.name: c.params for c in checks},
         "disabled": sorted(disabled),
+        "test_checks": sorted(test_names),
     }
     fingerprint = hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()[:12]
     return LoadedChecks(checks=checks, disabled=tuple(sorted(disabled)), fingerprint=fingerprint)
