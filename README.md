@@ -68,6 +68,25 @@ python scripts/show_email.py tests/samples/02_html_links.eml
 python scripts/parse_corpus.py data/corpus
 ```
 
+## SMTP proxy aur replay (email SMTP ke raaste)
+
+Do terminals chahiyen (dono mein venv on):
+
+```powershell
+# Terminal 1: proxy (darwaza). Ctrl+C se band.
+python -m mailonix.gateway.smtp_server
+
+# Terminal 2: emails bhejna (bahar ke sender ki jagah)
+python scripts/replay_eml.py tests/samples
+python scripts/replay_eml.py tests/samples/04_reply_to_mismatch.eml --client-ip 203.0.113.10 --helo mail.ssuet-lab.test
+```
+
+- Proxy har email ki kachi copy `data/raw/<email_id>.eml` mein rakhta hai, parse karta hai, aur faisla
+  hone tak sender ko rokta hai (hold). Terminal 1 mein har email ki `parsed` aur `accepted ... hold_ms` line.
+- Andar kuch toote to bhi email qubool hoti hai (fail-open, FR-8.9) aur log mein ERROR.
+- `--client-ip`/`--helo` XCLIENT se jate hain; sirf `LAB_TRUST_XCLIENT=true` aur apni machine se mane jate hain.
+- `ACCEPT_DOMAINS`: sirf in domains ki email. Laptop par khaali; VPS par apna domain lazmi (open relay nahi).
+
 ## Checks
 
 Har check `ParsedEmail` leta hai aur `Signal` deta hai. Saancha `src/mailonix/checks/base.py` mein, list `registry.py` mein.
