@@ -1,0 +1,28 @@
+Received: from mail.ssuet-lab.test (mail.ssuet-lab.test [203.0.113.10])
+	by mx.ssuet-lab.test with ESMTP id A1; Mon, 23 Nov 2026 10:00:02 +0500
+Received: from laptop.ssuet-lab.test ([192.168.1.20])
+	by mail.ssuet-lab.test with ESMTPSA id B2; Mon, 23 Nov 2026 10:00:01 +0500
+Date: Mon, 23 Nov 2026 10:00:00 +0500
+MIME-Version: 1.0
+From: "PayPal Service" <service@paypa1-support.test>
+To: student@ssuet-lab.test
+Subject: Your account has been limited
+Message-ID: <html-02@paypa1-support.test>
+Content-Type: multipart/alternative; boundary="ALT-02"
+
+--ALT-02
+Content-Type: text/plain; charset="utf-8"
+
+Please verify your account: http://paypa1-support.test/verify?id=77
+
+--ALT-02
+Content-Type: text/html; charset="utf-8"
+
+<html><body>
+<p>Dear customer,</p>
+<p>Please <a href="http://paypa1-support.test/verify?id=77">https://www.paypal.com/verify</a> within 24 hours.</p>
+<p><a href='https://www.paypal.com/help'>Help Center</a> | <a href="mailto:support@paypa1-support.test">Contact</a></p>
+<p><a name="top">no href yahan</a></p>
+</body></html>
+
+--ALT-02--

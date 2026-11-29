@@ -45,6 +45,29 @@ alembic revision --autogenerate -m "kya badla"    # models badalne ke baad nayi 
 alembic check                                     # models aur DB mein farq? "No new upgrade operations" = theek
 ```
 
+## Parser (kachi email se `ParsedEmail`)
+
+`src/mailonix/gateway/parser.py` ka `parse_email(raw_bytes, raw_path=..., attachments_dir=...)`.
+- Kabhi crash nahi: bigri email par `parse_status` = `partial` ya `raw_fallback`, wajah `parse_defects` mein.
+- Address, naam, subject bilkul waise rehte hain jaise email mein aaye (bare/chhote huroof samet).
+  Muqabla karna ho to `mailonix.addresses` ke `address_key()` / `domain_of()` se, apna tareeqa nahi.
+- Attachments kabhi chalaye nahi jate: sirf `attachments_dir/<sha256>` mein save.
+- Test emails: `tests/samples/*.eml` (8). Naya check in par bhi test karo, sirf `make_email` par nahi.
+- **Metadata (headers):** parser saare headers asli tarteeb mein `headers` mein rakhta hai. Matlab nikalna ho to
+  `mailonix.headers` ke helpers: `header()`, `headers_all()`, `received_hops()`, `sent_at()`. Apna tareeqa nahi.
+
+Kisi bhi email ka poora parse dekhna (metadata samet):
+
+```powershell
+python scripts/show_email.py tests/samples/02_html_links.eml
+```
+
+**S12 (200 asli emails, 0 crash):** corpus `data/corpus/` mein rakho (repo mein nahi jata), phir:
+
+```powershell
+python scripts/parse_corpus.py data/corpus
+```
+
 ## Checks
 
 Har check `ParsedEmail` leta hai aur `Signal` deta hai. Saancha `src/mailonix/checks/base.py` mein, list `registry.py` mein.

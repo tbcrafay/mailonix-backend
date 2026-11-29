@@ -1,0 +1,27 @@
+Received: from mail.ssuet-lab.test (mail.ssuet-lab.test [203.0.113.10])
+	by mx.ssuet-lab.test with ESMTP id A1; Mon, 23 Nov 2026 10:00:02 +0500
+Received: from laptop.ssuet-lab.test ([192.168.1.20])
+	by mail.ssuet-lab.test with ESMTPSA id B2; Mon, 23 Nov 2026 10:00:01 +0500
+Date: Mon, 23 Nov 2026 10:00:00 +0500
+MIME-Version: 1.0
+From: =?utf-8?b?2KfbjNqGINii2LEg2ojbjNm+2KfYsdm52YXZhtm5?= <hr@ssuet-lab.test>
+To: staff@ssuet-lab.test
+Subject: =?utf-8?b?2YHZiNix24w6INiq2YbYrtmI2KfbgSDaqduMINiq2YHYtduM2YQ=?=
+Message-ID: <enc-05@ssuet-lab.test>
+Content-Type: multipart/alternative; boundary="ALT-05"
+
+--ALT-05
+Content-Type: text/plain; charset="windows-1256"
+Content-Transfer-Encoding: quoted-printable
+
+=C7=E1=D3=E1=C7=E3 =DA=E1=ED=DF=E3=A1 =ED=D1=CC=EC =E3=D1=C7=CC=DA=C9 =C7=
+=E1=CA=DD=C7=D5=ED=E1: https://hr.ssuet-lab.test/salary
+
+--ALT-05
+Content-Type: text/html; charset="utf-8"
+Content-Transfer-Encoding: base64
+
+PGh0bWw+PGJvZHk+PHA+2YHZiNix24w6INiq2YbYrtmI2KfbgSDaqduMINiq2YHYtduM2YQ8L3A+
+PGEgaHJlZj0iaHR0cHM6Ly9oci5zc3VldC1sYWIudGVzdC9zYWxhcnkiPtiq2YHYtduM2YQ8L2E+
+PC9ib2R5PjwvaHRtbD4=
+--ALT-05--

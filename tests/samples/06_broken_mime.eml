@@ -1,0 +1,17 @@
+Received: from mail.ssuet-lab.test (mail.ssuet-lab.test [203.0.113.10])
+	by mx.ssuet-lab.test with ESMTP id A1; Mon, 23 Nov 2026 10:00:02 +0500
+Received: from laptop.ssuet-lab.test ([192.168.1.20])
+	by mail.ssuet-lab.test with ESMTPSA id B2; Mon, 23 Nov 2026 10:00:01 +0500
+Date: Mon, 23 Nov 2026 10:00:00 +0500
+MIME-Version: 1.0
+From: Broken Sender <broken@sender.test>
+To: student@ssuet-lab.test
+Subject: Broken message
+Message-ID: <broken-06@sender.test>
+Content-Type: multipart/mixed; boundary="DECLARED-06"
+
+--WRONG-BOUNDARY
+Content-Type: text/plain
+
+Yeh hissa ghalat boundary ke peeche hai.
+--WRONG-BOUNDARY
