@@ -26,6 +26,24 @@ class Settings(BaseSettings):
     scan_timeout_seconds: float = Field(default=10.0, gt=0)
     data_dir: Path = Path("./data")
     lab_trust_xclient: bool = False   # default band; lab mein .env se true
+    # Proxy apna naam yeh batata hai (SMTP greeting/EHLO). Diya na ho to har connection par
+    # DNS se poochta hai, jo Windows par ~2 s leta hai. VPS par asli MX naam (maslan mx.domain.com).
+    smtp_hostname: str = "mailonix.lab.test"
+    # Sirf in domains ki email qubool (open relay se bachao). Khaali = sab (sirf laptop par theek).
+    accept_domains: str = ""
+    max_message_bytes: int = Field(default=25 * 1024 * 1024, gt=0)   # is se bari email mana
+
+    @property
+    def accept_domain_names(self) -> frozenset[str]:
+        return frozenset(d.strip().lower().rstrip(".") for d in self.accept_domains.split(",") if d.strip())
+
+    @property
+    def raw_dir(self) -> Path:
+        return self.data_dir / "raw"
+
+    @property
+    def attachments_dir(self) -> Path:
+        return self.data_dir / "attachments"
 
     # Checks
     checks_config: Path = Path("config/checks.toml")   # har check ki values
