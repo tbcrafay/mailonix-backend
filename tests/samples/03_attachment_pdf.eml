@@ -1,0 +1,25 @@
+Received: from mail.ssuet-lab.test (mail.ssuet-lab.test [203.0.113.10])
+	by mx.ssuet-lab.test with ESMTP id A1; Mon, 23 Nov 2026 10:00:02 +0500
+Received: from laptop.ssuet-lab.test ([192.168.1.20])
+	by mail.ssuet-lab.test with ESMTPSA id B2; Mon, 23 Nov 2026 10:00:01 +0500
+Date: Mon, 23 Nov 2026 10:00:00 +0500
+MIME-Version: 1.0
+From: Accounts <accounts@vendor.test>
+To: finance@ssuet-lab.test
+Subject: Invoice November
+Message-ID: <att-03@vendor.test>
+Content-Type: multipart/mixed; boundary="MIX-03"
+
+--MIX-03
+Content-Type: text/plain; charset="utf-8"
+
+Invoice attached hai.
+
+--MIX-03
+Content-Type: application/pdf; name="invoice_nov.pdf"
+Content-Disposition: attachment; filename="invoice_nov.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKMSAwIG9iaiA8PCAvVHlwZSAvQ2F0YWxvZyA+PiBlbmRvYmoKdHJhaWxlciA8PCAv
+Um9vdCAxIDAgUiA+PgolJUVPRgo=
+--MIX-03--

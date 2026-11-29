@@ -14,15 +14,10 @@ Parhta hai: from_addr, reply_to (aage: connecting_ip, envelope_from, from_name, 
 details: {"from_domain", "reply_to_domain"} (aage: "spf", "dkim", "dmarc" ke nateeje)
 """
 
+from mailonix.addresses import domain_of
 from mailonix.contracts import ParsedEmail, Signal
 
 from .base import Check, reason
-
-
-def _domain(address: str | None) -> str | None:
-    if not address or "@" not in address:
-        return None
-    return address.rsplit("@", 1)[1].strip().strip(">").lower() or None
 
 
 class HeaderAuthCheck(Check):
@@ -35,13 +30,14 @@ class HeaderAuthCheck(Check):
     }
 
     async def run(self, email: ParsedEmail) -> Signal:
-        from_domain = _domain(email.from_addr)
+        from_domain = domain_of(email.from_addr)
         if from_domain is None:
             return self.abstain("no_from_address", "From address nahi mila, jaanch nahi ho sakti")
 
-        reply_domain = _domain(email.reply_to)
+        reply_domain = domain_of(email.reply_to)
         details = {"from_domain": from_domain, "reply_to_domain": reply_domain}
 
+        # domain_of() chhote huroof mein muqabla karta hai (address khud waisa hi rehta hai).
         # Abhi exact domain ka muqabla; subdomain/organizational domain DMARC alignment ke saath (WP3A).
         if reply_domain is not None and reply_domain != from_domain:
             return self.ok(
