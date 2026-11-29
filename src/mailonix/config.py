@@ -23,7 +23,8 @@ class Settings(BaseSettings):
     # Gateway
     smtp_listen_host: str = "127.0.0.1"
     smtp_listen_port: int = Field(default=2525, ge=1, le=65535)
-    scan_timeout_seconds: float = Field(default=10.0, gt=0)
+    scan_timeout_seconds: float = Field(default=10.0, gt=0)    # poora scan (sab checks + fusion); is se zyada = unscanned
+    check_timeout_seconds: float = Field(default=5.0, gt=0)    # ek check; is se zyada = us check ka Signal unavailable
     data_dir: Path = Path("./data")
     lab_trust_xclient: bool = False   # default band; lab mein .env se true
     # Proxy apna naam yeh batata hai (SMTP greeting/EHLO). Diya na ho to har connection par
@@ -49,14 +50,24 @@ class Settings(BaseSettings):
     checks_config: Path = Path("config/checks.toml")   # har check ki values
     disabled_checks: str = ""                           # comma se alag naam, maslan "intent,links"
 
+    # Sirf lab/demo: jaan boojh kar kharab checks chalana (broken_check, slow_check). Asli chalne mein khaali.
+    test_checks: str = ""
+
     @property
     def disabled_check_names(self) -> frozenset[str]:
         return frozenset(n.strip() for n in self.disabled_checks.split(",") if n.strip())
 
+    @property
+    def test_check_names(self) -> frozenset[str]:
+        return frozenset(n.strip() for n in self.test_checks.split(",") if n.strip())
+
+    # Fusion + policy: weights, thresholds, policy table
+    fusion_config: Path = Path("config/fusion.toml")
+
     # Adapters
     ti_mode: Literal["live", "mock", "hybrid"] = "mock"
     delivery: Literal["mailpit", "gmail"] = "mailpit"
-    mailpit_smtp_host: str = "localhost"
+    mailpit_smtp_host: str = "127.0.0.1"   # localhost nahi: Windows par pehle ::1 try hota hai (~2-3 s)
     mailpit_smtp_port: int = Field(default=1025, ge=1, le=65535)
 
 

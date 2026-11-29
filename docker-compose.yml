@@ -25,6 +25,10 @@ services:
   mailpit:
     image: axllent/mailpit:v1.21
     container_name: mailonix-mailpit
+    environment:
+      # Mailpit har connection par bhejne wale ke IP ka naam DNS se poochta hai (reverse DNS).
+      # Docker ke andar yeh har email par ~1-2 s le raha tha. Hamein is naam ki zaroorat nahi.
+      MP_SMTP_DISABLE_RDNS: "true"
     ports:
       - "127.0.0.1:1025:1025"   # SMTP: delivery adapter yahan bhejta hai
       - "127.0.0.1:8025:8025"   # Web UI: http://localhost:8025

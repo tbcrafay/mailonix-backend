@@ -12,7 +12,8 @@ Ek email ka safar yahan:
 5. **Fail-open (FR-8.9):** andar kuch bhi toote, email phir bhi qubool ("250") aur log mein ERROR.
    Email kabhi gum nahi hoti.
 
-G1.2 mein `process` sirf log karta hai. G1.3 mein yahan orchestrator judega (checks, fusion, DB, delivery).
+`process` = `ScanPipeline` (G1.3): checks, fusion + policy, DB mein save, delivery ya quarantine.
+Tests apna `process` de sakte hain; `log_only` sirf parse ka log (pipeline ke baghair).
 
 XCLIENT (sirf lab): replay script asli bhejne wale ka IP/HELO bata sakti hai, taake SPF ko sahi IP mile.
 Proxy isay tabhi maanta hai jab LAB_TRUST_XCLIENT=true ho AUR connection 127.0.0.1/::1 se ho.
@@ -45,7 +46,7 @@ _LOCAL_PEERS = {"127.0.0.1", "::1"}
 
 
 async def log_only(parsed: ParsedEmail) -> None:
-    """G1.2 ka 'faisla': sirf log. G1.3 mein orchestrator is ki jagah lega."""
+    """Sirf parse ka log, bina faisle ke (pipeline ke baghair proxy chalana ho to)."""
     log.info(
         "parsed id=%s from=%s to=%s subject=%r status=%s defects=%d links=%d attachments=%d ip=%s",
         parsed.email_id, parsed.from_addr, list(parsed.envelope_to), parsed.subject[:60],
@@ -169,13 +170,21 @@ def main() -> None:
     # aiosmtpd har SMTP command log karta hai; sirf masle dikhao taake hamari lines saaf parhi jayen
     logging.getLogger("mail.log").setLevel(logging.WARNING)
     settings = get_settings()
-    controller = GatewayController(GatewayHandler(settings), settings)
+    from mailonix.gateway.pipeline import build_pipeline   # yahan import: config ghalat ho to saaf error yahin
+    pipeline = build_pipeline(settings)
+    log.info(
+        "checks: %s | config: checks-%s.fusion-%s | check timeout %.1f s, scan timeout %.1f s",
+        ", ".join(c.name for c in pipeline.orchestrator.checks), pipeline.checks_fingerprint,
+        pipeline.fusion.fingerprint,
+        settings.check_timeout_seconds, settings.scan_timeout_seconds,
+    )
+    controller = GatewayController(GatewayHandler(settings, process=pipeline), settings)
     controller.start()
     log.info(
-        "Mailonix SMTP proxy chal raha hai: %s:%s (%s) | raw: %s | xclient: %s | accept_domains: %s",
+        "Mailonix SMTP proxy chal raha hai: %s:%s (%s) | raw: %s | xclient: %s | accept_domains: %s | delivery: %s",
         settings.smtp_listen_host, settings.smtp_listen_port, settings.smtp_hostname, settings.raw_dir,
         "on" if settings.lab_trust_xclient else "off",
-        ",".join(sorted(settings.accept_domain_names)) or "sab (laptop)",
+        ",".join(sorted(settings.accept_domain_names)) or "sab (laptop)", settings.delivery,
     )
     try:
         asyncio.run(_wait_forever())
