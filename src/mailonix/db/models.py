@@ -1,4 +1,7 @@
-"""Core tables (Gate 1): users, emails, scan_results, signals.
+"""Core tables: organizations, users, emails, scan_results, signals, email_actions.
+
+Gate 1: users, emails, scan_results, signals. B2a (28 Dec, Gmail ke liye): organizations (multi-tenant),
+emails mein org_id / channel / source_ref, email_actions (faisle par amal ka record).
 
 Gateway aur API (WP6) dono yahi models istemal karte hain.
 Naya table ya column: pehle tech lead se baat, phir ek hi banda migration banaye.
@@ -25,11 +28,21 @@ from sqlalchemy import (
     Text,
     Uuid,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
-from mailonix.contracts.enums import Disposition, ParseStatus, SignalStatus, UserRole, Verdict
+from mailonix.contracts.enums import (
+    ActionOutcome,
+    Channel,
+    Disposition,
+    ParseStatus,
+    SignalStatus,
+    UserRole,
+    Verdict,
+)
+from mailonix.tenancy import DEFAULT_ORG_ID
 
 # Constraint ke naam fixed pattern par, taake har machine par migration ek jaisi bane.
 NAMING = {
@@ -56,6 +69,18 @@ def str_enum(enum_cls: type[StrEnum], name: str) -> Enum:
     )
 
 
+class Organization(Base):
+    """Ek company (tenant). Har email kisi ek company ki hoti hai; har company ko sirf apna data dikhta hai.
+    Migration ek "default" company (mailonix.tenancy.DEFAULT_ORG_ID) khud banati hai."""
+
+    __tablename__ = "organizations"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    name: Mapped[str] = mapped_column(String(200))
+    slug: Mapped[str] = mapped_column(String(64), unique=True)  # URL/config mein istemal ke liye chhota naam
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -80,12 +105,26 @@ class Email(Base):
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     parse_status: Mapped[ParseStatus] = mapped_column(str_enum(ParseStatus, "parse_status"))
     raw_path: Mapped[str] = mapped_column(Text)
+    # B2a: kis company ki, kis raaste se, aur raaste ki apni pehchan (Gmail message ID; SMTP par khaali)
+    org_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="RESTRICT"), default=DEFAULT_ORG_ID
+    )
+    channel: Mapped[Channel] = mapped_column(str_enum(Channel, "channel"), default=Channel.SMTP)
+    source_ref: Mapped[str | None] = mapped_column(Text)
 
     scan_results: Mapped[list["ScanResultRow"]] = relationship(back_populates="email")
+
+    actions: Mapped[list["EmailActionRow"]] = relationship(back_populates="email")
 
     __table_args__ = (
         Index("ix_emails_received_at", "received_at"),
         Index("ix_emails_from_addr", "from_addr"),
+        Index("ix_emails_org_id_received_at", "org_id", "received_at"),  # portal: "meri company ki emails, naye pehle"
+        # Ek hi email (maslan Gmail ka ek message) dobara scan na ho. SMTP par source_ref khaali, is liye wahan lagu nahi.
+        Index(
+            "uq_emails_org_channel_source_ref", "org_id", "channel", "source_ref",
+            unique=True, postgresql_where=text("source_ref IS NOT NULL"),
+        ),
     )
 
 
@@ -143,3 +182,26 @@ class SignalRow(Base):
         Index("ix_signals_scan_result_id", "scan_result_id"),
         Index("ix_signals_module", "module"),
     )
+
+
+class EmailActionRow(Base):
+    """Faisle par amal ka record (B2a): kis raaste ke adapter ne kya kiya aur kya nateeja raha.
+
+    `requested` = policy ne kya kaha; `outcome` = asal mein kya hua. Farq tab hota hai jab raaste ki taqat
+    kam ho (maslan Gmail block nahi kar sakta, spam mein daalta hai: outcome = downgraded). Portal aur audit
+    isi se dikhate hain ke email ke saath kya hua.
+    """
+
+    __tablename__ = "email_actions"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    email_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("emails.id", ondelete="CASCADE"))
+    adapter: Mapped[str] = mapped_column(String(64))           # maslan "relay_mailpit", "gmail"
+    requested: Mapped[Disposition] = mapped_column(str_enum(Disposition, "requested"))
+    outcome: Mapped[ActionOutcome] = mapped_column(str_enum(ActionOutcome, "action_outcome"))
+    detail: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)  # kya kiya, ya kyun toota
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    email: Mapped[Email] = relationship(back_populates="actions")
+
+    __table_args__ = (Index("ix_email_actions_email_id", "email_id"),)

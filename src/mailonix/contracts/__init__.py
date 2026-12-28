@@ -1,6 +1,8 @@
 from .base import CONTRACT_VERSION, Contract
 from .enums import (
+    ActionOutcome,
     AttachmentDisposition,
+    Channel,
     Disposition,
     LinkSource,
     ParseStatus,
@@ -15,7 +17,7 @@ from .signal import Reason, Signal
 
 __all__ = [
     "CONTRACT_VERSION", "Contract",
-    "AttachmentDisposition", "Disposition", "LinkSource", "ParseStatus",
+    "ActionOutcome", "AttachmentDisposition", "Channel", "Disposition", "LinkSource", "ParseStatus",
     "Remediation", "SignalStatus", "UserRole", "Verdict",
     "Attachment", "HeaderField", "Link", "ParsedEmail",
     "Reason", "Signal",

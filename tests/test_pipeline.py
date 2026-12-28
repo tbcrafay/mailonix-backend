@@ -4,7 +4,6 @@ DB wale tests PostgreSQL maangte hain (docker compose up -d, alembic upgrade hea
 Delivery yahan nakli hai (Mailpit ki zaroorat nahi); asli Mailpit haath se dekhte hain (README).
 """
 
-import asyncio
 import socket
 from pathlib import Path
 from uuid import UUID
@@ -14,13 +13,14 @@ from sqlalchemy import delete, inspect, select, text
 from sqlalchemy.exc import OperationalError
 
 from mailonix.config import Settings
-from mailonix.contracts import Disposition, Verdict
-from mailonix.db import Email, ScanResultRow, SignalRow, make_engine, session_scope
+from mailonix.contracts import ActionOutcome, Channel, Disposition, Verdict
+from mailonix.db import Email, EmailActionRow, ScanResultRow, SignalRow, make_engine, session_scope
 from mailonix.gateway.delivery import with_verdict_headers
 from mailonix.gateway.parser import parse_email
 from mailonix.gateway.pipeline import build_pipeline
 from mailonix.gateway.replay import send_eml
 from mailonix.gateway.smtp_server import GatewayController, GatewayHandler
+from mailonix.tenancy import DEFAULT_ORG_ID
 
 SAMPLES = Path(__file__).parent / "samples"
 
@@ -36,13 +36,26 @@ class FakeDelivery:
 class MemoryStore:
     def __init__(self):
         self.saved = []
+        self.actions = []
 
     def save(self, parsed, result):
         self.saved.append((parsed, result))
 
+    def save_action(self, email_id, record):
+        self.actions.append((email_id, record))
+
+    def seen(self, org_id, channel, source_ref):
+        return any(p.org_id == org_id and p.channel == channel and p.source_ref == source_ref for p, _ in self.saved)
+
 
 class BrokenStore:
     def save(self, parsed, result):
+        raise RuntimeError("DB band")
+
+    def save_action(self, email_id, record):
+        raise RuntimeError("DB band")
+
+    def seen(self, org_id, channel, source_ref):
         raise RuntimeError("DB band")
 
 
@@ -67,6 +80,8 @@ async def test_reply_to_mismatch_is_high_and_delivered(tmp_path):
     assert (r.score, r.verdict, r.action) == (60.0, Verdict.HIGH, Disposition.DELIVER)
     assert r.abstained == ("threat_intel", "links", "attachments", "behaviour", "intent")
     assert len(store.saved) == 1 and len(delivery.sent) == 1
+    (_, record), = store.actions                       # B2a: amal ka record bhi
+    assert (record.requested, record.outcome.value, record.adapter) == (Disposition.DELIVER, "done", "relay_mailpit")
     raw, _, _ = delivery.sent[0]
     assert raw.startswith(b"X-Mailonix-Score: 60.0\r\nX-Mailonix-Verdict: high\r\n")
 
@@ -88,11 +103,12 @@ async def test_quarantine_is_not_delivered(tmp_path):
     fusion = tmp_path / "fusion.toml"
     fusion.write_text(Path("config/fusion.toml").read_text()
                       .replace("high     = 60", "high     = 40").replace("critical = 80", "critical = 50"))
-    delivery = FakeDelivery()
-    r = await build_pipeline(settings_for(tmp_path, fusion_config=fusion), store=MemoryStore(), delivery=delivery)(
+    delivery, store = FakeDelivery(), MemoryStore()
+    r = await build_pipeline(settings_for(tmp_path, fusion_config=fusion), store=store, delivery=delivery)(
         parsed_sample(tmp_path, "04_reply_to_mismatch.eml"))
     assert r.verdict is Verdict.CRITICAL and r.action is Disposition.QUARANTINE
     assert delivery.sent == []
+    assert store.actions[0][1].outcome.value == "done" and "quarantine" in store.actions[0][1].summary
 
 
 async def test_broken_check_scan_still_completes(tmp_path):
@@ -160,6 +176,11 @@ async def test_rows_saved_in_all_three_tables(tmp_path, db):
         assert scan.remediations == ["banner", "strip_links"]
         assert scan.reasons[0]["code"] == "reply_to_mismatch"
         assert len(sigs) == 6 and {s.module for s in sigs if s.status.value == "ok"} == {"header_auth"}
+        # B2a: company, raasta, aur amal ka record
+        assert (email.org_id, email.channel, email.source_ref) == (DEFAULT_ORG_ID, Channel.SMTP, None)
+        action = s.execute(select(EmailActionRow).where(EmailActionRow.email_id == parsed.email_id)).scalar_one()
+        assert (action.adapter, action.requested, action.outcome) == ("relay_mailpit", Disposition.DELIVER, ActionOutcome.DONE)
+        assert action.detail["summary"] == "delivered"
 
 
 async def test_unscanned_saved_with_null_score(tmp_path, db):
@@ -194,3 +215,5 @@ def test_end_to_end_through_smtp(tmp_path):
     assert verdicts["Urgent payment"] == "high" and verdicts["Weekly report"] == "low"
     assert verdicts["No sender"] == "unscanned"
     assert len(store.saved) == 8 and len(delivery.sent) == 8      # koi critical nahi, sab deliver
+    assert {(p.channel, p.org_id) for p, _ in store.saved} == {(Channel.SMTP, DEFAULT_ORG_ID)}   # B2a
+    assert len(store.actions) == 8

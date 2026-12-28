@@ -1,11 +1,15 @@
 """Pipeline: parse hui email ka poora faisla aur us par amal (G1.3). SMTP proxy har email par isay bulata hai.
 
-    ParsedEmail -> orchestrator (checks) -> fusion + policy (ScanResult) -> DB -> delivery (ya quarantine)
+    ParsedEmail -> orchestrator (checks) -> fusion + policy (ScanResult) -> DB -> action adapter -> DB (email_actions)
+
+B2a: aage bhejne ka kaam ab "action adapter" karta hai (gateway/actions.py). SMTP ke liye `RelayAction`
+(aaj Mailpit), Gmail ke liye B2b ka Gmail adapter. Pipeline ko raasta maloom nahi; adapter jo amal kare
+woh `email_actions` mein likha jata hai.
 
 Hifazat (fail-open, SRS FR-8.9 / NFR-8):
 - Poora scan `SCAN_TIMEOUT_SECONDS` se zyada le, ya andar kuch toote: verdict `unscanned`, policy ke mutabiq deliver.
 - DB save toote: log mein ERROR, lekin email phir bhi deliver (email gum nahi hoti).
-- Delivery toote: log mein ERROR. Kachi email `data/raw/` mein mehfooz hai.
+- Amal (delivery) toote: adapter FAILED record deta hai, log mein ERROR. Kachi email `data/raw/` mein mehfooz hai.
 """
 
 from __future__ import annotations
@@ -14,11 +18,11 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass
-from pathlib import Path
 
 from mailonix.checks import load_checks
 from mailonix.config import Settings
-from mailonix.contracts import Disposition, ParsedEmail, ScanResult
+from mailonix.contracts import ParsedEmail, ScanResult
+from mailonix.gateway.actions import ActionAdapter, RelayAction
 from mailonix.gateway.delivery import Delivery, make_delivery
 from mailonix.gateway.fusion import FusionConfig, build_scan_result, load_fusion_config, unscanned_result
 from mailonix.gateway.orchestrator import Orchestrator
@@ -33,7 +37,7 @@ class ScanPipeline:
     fusion: FusionConfig
     checks_fingerprint: str
     store: ScanStore
-    delivery: Delivery
+    action: ActionAdapter
     scan_timeout_seconds: float
 
     async def scan(self, parsed: ParsedEmail) -> ScanResult:
@@ -69,17 +73,13 @@ class ScanPipeline:
         save_ms = (time.perf_counter() - t) * 1000
 
         t = time.perf_counter()
-        if result.action is Disposition.DELIVER:
-            try:
-                raw = Path(parsed.raw_path).read_bytes()
-                await asyncio.to_thread(self.delivery.deliver, raw, parsed, result)
-                delivered = "delivered"
-            except Exception:
-                log.exception("email %s deliver nahi hui (kachi copy %s mein hai)", parsed.email_id, parsed.raw_path)
-                delivered = "DELIVERY FAILED"
-        else:
-            delivered = f"{result.action.value} (inbox nahi gayi)"
-        deliver_ms = (time.perf_counter() - t) * 1000
+        record = await self.action.apply(parsed, result)   # kabhi exception nahi deta (actions.py ka qaida)
+        deliver_ms = (time.perf_counter() - t) * 1000      # naam purana (S7 ke logs se mel), matlab: amal ka waqt
+        try:
+            await asyncio.to_thread(self.store.save_action, parsed.email_id, record)
+        except Exception:
+            log.exception("email %s ke amal ka record DB mein save nahi hua", parsed.email_id)
+        delivered = f"{record.summary} [{record.adapter}]"
 
         top = ", ".join(f"{r.signal}:{r.contribution:g}" for r in result.reasons[:3]) or "-"
         log.info(
@@ -91,7 +91,13 @@ class ScanPipeline:
         return result
 
 
-def build_pipeline(settings: Settings, store: ScanStore | None = None, delivery: Delivery | None = None) -> ScanPipeline:
+def build_pipeline(
+    settings: Settings,
+    store: ScanStore | None = None,
+    delivery: Delivery | None = None,
+    action: ActionAdapter | None = None,
+) -> ScanPipeline:
+    """`action` na diya jaye to SMTP relay (`delivery`, ya `.env` ka DELIVERY). Gmail raasta apna adapter deta hai."""
     loaded = load_checks(settings)
     fusion = load_fusion_config(settings.fusion_config, known_checks=set(loaded.names) | _all_known_names())
     return ScanPipeline(
@@ -99,7 +105,7 @@ def build_pipeline(settings: Settings, store: ScanStore | None = None, delivery:
         fusion=fusion,
         checks_fingerprint=loaded.fingerprint,
         store=store or SqlScanStore(),
-        delivery=delivery or make_delivery(settings),
+        action=action or RelayAction(delivery or make_delivery(settings), name=f"relay_{settings.delivery}"),
         scan_timeout_seconds=settings.scan_timeout_seconds,
     )
 

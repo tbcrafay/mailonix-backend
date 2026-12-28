@@ -1,11 +1,11 @@
-"""ParsedEmail: parser ka output, har check ka input. Contract v1.0."""
+"""ParsedEmail: parser ka output, har check ka input. Contract v1.1."""
 
 from uuid import UUID
 
 from pydantic import AwareDatetime, Field
 
 from .base import Contract
-from .enums import AttachmentDisposition, LinkSource, ParseStatus
+from .enums import AttachmentDisposition, Channel, LinkSource, ParseStatus
 
 
 class HeaderField(Contract):
@@ -35,6 +35,13 @@ class ParsedEmail(Contract):
     email_id: UUID                    # ingestion par banta hai, DB insert se pehle bhi maujood
     message_id: str | None = None     # Message-ID header; kuch emails mein hota hi nahi
     received_at: AwareDatetime        # proxy ne kab li (UTC). Behaviour ka "ghanta" isi se.
+
+    # kahan se aur kis ki (v1.1). Defaults ki wajah se 1.0 wala code waise hi chalta hai.
+    org_id: UUID | None = None        # kis company (tenant) ki email. Behaviour/stylometry ki baseline isi ke andar.
+                                      # None = purana raasta / tests; store use "default" company maanta hai.
+    channel: Channel = Channel.SMTP   # kis raaste se aayi
+    source_ref: str | None = None     # raaste ki apni pehchan (Gmail ka message ID). SMTP par None.
+                                      # Ek hi email dobara scan na ho (org + channel + source_ref unique).
 
     # SMTP envelope (SPF FR-2.1 ke liye zaroori; .eml replay mein script deti hai)
     connecting_ip: str | None = None

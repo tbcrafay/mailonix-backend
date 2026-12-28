@@ -125,3 +125,48 @@ def test_deleting_email_cascades(session):
     session.flush()
     session.execute(text("delete from emails where id = :i"), {"i": e.id})
     assert session.execute(text("select count(*) from signals where scan_result_id = :i"), {"i": scan.id}).scalar() == 0
+
+
+# ---- B2a: organizations, emails ke naye columns, email_actions ----
+
+def test_default_org_exists_and_is_used(session):
+    from mailonix.db import Organization
+    from mailonix.tenancy import DEFAULT_ORG_ID, DEFAULT_ORG_SLUG
+    org = session.get(Organization, DEFAULT_ORG_ID)
+    assert org is not None and org.slug == DEFAULT_ORG_SLUG
+    e = make_email()
+    session.add(e)
+    session.flush()
+    assert (e.org_id, e.channel.value, e.source_ref) == (DEFAULT_ORG_ID, "smtp", None)
+
+
+def test_email_needs_real_org(session):
+    e = make_email()
+    e.org_id = uuid.uuid4()          # aisi company maujood nahi
+    session.add(e)
+    with pytest.raises(IntegrityError):
+        session.flush()
+
+
+def test_action_row_and_cascade(session):
+    from mailonix.contracts import ActionOutcome
+    from mailonix.db import EmailActionRow
+    e = make_email()
+    session.add(e)
+    session.flush()
+    session.add(EmailActionRow(email_id=e.id, adapter="gmail", requested=Disposition.BLOCK,
+                               outcome=ActionOutcome.DOWNGRADED, detail={"summary": "block -> spam"}))
+    session.flush()
+    session.execute(text("delete from emails where id = :i"), {"i": e.id})
+    assert session.execute(text("select count(*) from email_actions where email_id = :i"), {"i": e.id}).scalar() == 0
+
+
+def test_unknown_outcome_rejected_by_db(session):
+    e = make_email()
+    session.add(e)
+    session.flush()
+    with pytest.raises(IntegrityError):
+        session.execute(text(
+            "insert into email_actions (id, email_id, adapter, requested, outcome, detail) values"
+            " (:id, :e, 'x', 'deliver', 'maybe', '{}')"
+        ), {"id": uuid.uuid4(), "e": e.id})

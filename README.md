@@ -110,6 +110,18 @@ python scripts/show_scans.py -n 3        # database se aakhri scans, har check k
   alag aate hain. Delivery sust ho to `python scripts/time_smtp.py` Mailpit (ya kisi bhi SMTP server) ke saath har
   marhale (connect, EHLO, DATA) ka waqt dikhata hai.
 
+## Raaste, company aur amal (B2a)
+
+Email kisi bhi raaste se aaye (abhi SMTP; aage Gmail API), core ka ek hi darwaza hai: `gateway/ingest.py`
+(`IngestService`): kachi copy save -> parse -> scan -> DB -> **action adapter** -> amal ka record (`email_actions`).
+
+- Har email kisi company ki hai (`emails.org_id`, table `organizations`). Migration ek "default" company banati hai;
+  SMTP ki email abhi usi ki maani jati hai (`SMTP_DEFAULT_ORG_ID`). Kis raaste se aayi: `emails.channel`.
+- Amal raaste ka adapter karta hai (`gateway/actions.py`). SMTP ke liye `RelayAction` (Mailpit). Policy ne kya
+  maanga aur asal mein kya hua, dono `email_actions` mein (`done` / `downgraded` / `failed` / `skipped`).
+- `python scripts/show_scans.py -n 3` ab har scan ke saath raasta, company aur amal bhi dikhata hai.
+- Kya badla aur kyun, tareeqe ke hisaab se: `docs/CHANGES.md`.
+
 ## Checks
 
 Har check `ParsedEmail` leta hai aur `Signal` deta hai. Saancha `src/mailonix/checks/base.py` mein, list `registry.py` mein.

@@ -5,8 +5,10 @@
 Ek email ka safar yahan:
 1. Sender connect karta hai (laptop par replay script, VPS par asli internet).
 2. RCPT: sirf ACCEPT_DOMAINS ke recipients (khaali = sab). Ghair domain = 550 (open relay nahi).
-3. DATA: email_id + received_at lagta hai, kachi email `data/raw/<email_id>.eml` mein save (FR-1.4),
-   parse (`ParsedEmail`), phir `process(parsed)`.
+3. DATA: email + envelope ek `IngestRequest` ban kar core ke darwaze (`IngestService`, gateway/ingest.py)
+   ko jati hai: wahan kachi email `data/raw/<email_id>.eml` mein save (FR-1.4), parse (`ParsedEmail`),
+   phir `process(parsed)`. SMTP ki email abhi `SMTP_DEFAULT_ORG_ID` company ki maani jati hai
+   (Tareeqa 2 / D2 mein recipient ke domain se company tay hogi).
 4. **Hold:** sender ko "250" tab milta hai jab `process` khatam ho. Is dauran sender ka connection khula
    rehta hai, is liye koi email bina jaanch inbox tak nahi jati.
 5. **Fail-open (FR-8.9):** andar kuch bhi toote, email phir bhi qubool ("250") aur log mein ERROR.
@@ -26,9 +28,7 @@ import logging
 import logging.handlers
 import queue
 import time
-from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
-from pathlib import Path
 from uuid import uuid4
 
 from aiosmtpd.controller import Controller
@@ -36,12 +36,10 @@ from aiosmtpd.smtp import SMTP, Envelope, Session, syntax
 
 from mailonix.addresses import domain_of
 from mailonix.config import Settings, get_settings
-from mailonix.contracts import ParsedEmail
-from mailonix.gateway.parser import parse_email
+from mailonix.contracts import Channel, ParsedEmail
+from mailonix.gateway.ingest import IngestRequest, IngestService, ProcessFn, SeenFn
 
 log = logging.getLogger("mailonix.gateway")
-
-ProcessFn = Callable[[ParsedEmail], Awaitable[None]]
 _LOCAL_PEERS = {"127.0.0.1", "::1"}
 
 
@@ -87,9 +85,10 @@ class MailonixSMTP(SMTP):
 
 
 class GatewayHandler:
-    def __init__(self, settings: Settings, process: ProcessFn = log_only) -> None:
+    def __init__(self, settings: Settings, process: ProcessFn = log_only, seen: SeenFn | None = None) -> None:
         self.settings = settings
         self.process = process
+        self.ingest = IngestService(settings, process, seen)
 
     async def handle_RCPT(self, server, session: Session, envelope: Envelope, address: str, rcpt_options) -> str:
         allowed = self.settings.accept_domain_names
@@ -107,32 +106,23 @@ class GatewayHandler:
             envelope.content if isinstance(envelope.content, bytes) else str(envelope.content or "").encode()
         )
         try:
-            raw_path = self._save_raw(email_id, raw)
-            parsed = parse_email(
-                raw,
-                raw_path=str(raw_path),
-                attachments_dir=self.settings.attachments_dir,
-                email_id=email_id,
-                received_at=received_at,
-                connecting_ip=getattr(session, "xclient_addr", None) or _peer_host(session),
-                helo=getattr(session, "xclient_helo", None) or session.host_name,
+            await self.ingest.ingest(IngestRequest(
+                raw=raw,
+                org_id=self.settings.smtp_default_org_id,
+                channel=Channel.SMTP,
                 envelope_from=(envelope.mail_from or "").strip("<>") or None,
                 envelope_to=tuple(envelope.rcpt_tos),
-            )
-            await self.process(parsed)
+                connecting_ip=getattr(session, "xclient_addr", None) or _peer_host(session),
+                helo=getattr(session, "xclient_helo", None) or session.host_name,
+                email_id=email_id,
+                received_at=received_at,
+            ))
         except Exception:
             # Fail-open: email qubool, masla log mein. (G1.3+: UNSCANNED banner + incident, FR-8.9)
             log.exception("email %s par kaam toota; fail-open, email qubool", email_id)
         hold_ms = (time.perf_counter() - started) * 1000
         log.info("accepted id=%s bytes=%d hold_ms=%.1f", email_id, len(raw), hold_ms)
         return f"250 2.0.0 OK id={email_id}"
-
-    def _save_raw(self, email_id, raw: bytes) -> Path:
-        raw_dir = self.settings.raw_dir
-        raw_dir.mkdir(parents=True, exist_ok=True)
-        path = raw_dir / f"{email_id}.eml"
-        path.write_bytes(raw)
-        return path
 
 
 class GatewayController(Controller):
@@ -178,7 +168,7 @@ def main() -> None:
         pipeline.fusion.fingerprint,
         settings.check_timeout_seconds, settings.scan_timeout_seconds,
     )
-    controller = GatewayController(GatewayHandler(settings, process=pipeline), settings)
+    controller = GatewayController(GatewayHandler(settings, process=pipeline, seen=pipeline.store.seen), settings)
     controller.start()
     log.info(
         "Mailonix SMTP proxy chal raha hai: %s:%s (%s) | raw: %s | xclient: %s | accept_domains: %s | delivery: %s",

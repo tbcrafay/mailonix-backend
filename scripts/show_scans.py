@@ -23,7 +23,7 @@ def main() -> None:
         rows = s.execute(
             select(ScanResultRow, Email)
             .join(Email, Email.id == ScanResultRow.email_id)
-            .options(selectinload(ScanResultRow.signals))
+            .options(selectinload(ScanResultRow.signals), selectinload(ScanResultRow.email).selectinload(Email.actions))
             .order_by(ScanResultRow.scanned_at.desc())
             .limit(args.n)
         ).all()
@@ -40,6 +40,12 @@ def main() -> None:
                 continue
             print(f"    email_id {email.id}  remediations {scan.remediations or '-'}  "
                   f"scan {scan.latency_ms:.1f} ms  config {scan.config_version}")
+            # B2a: kis raaste se, kis company ki, aur faisle par kya amal hua
+            print(f"    raasta {email.channel.value}  company {email.org_id}"
+                  + (f"  source_ref {email.source_ref}" if email.source_ref else ""))
+            for a in sorted(email.actions, key=lambda x: x.created_at):
+                print(f"    amal: {a.adapter}  maanga {a.requested.value} -> {a.outcome.value}  "
+                      f"{a.detail.get('summary', '')}")
             for r in scan.reasons:
                 print(f"    wajah: {r['signal']} +{r['contribution']}  {r['text']}")
             for sig in sorted(scan.signals, key=lambda x: x.module):
