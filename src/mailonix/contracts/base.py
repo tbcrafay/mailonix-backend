@@ -10,7 +10,10 @@ Lists ki jagah tuple istemal hui hain taake andar ki cheezein bhi na badlen.
 
 from pydantic import BaseModel, ConfigDict
 
-CONTRACT_VERSION = "1.0"
+# 1.0 (8 Nov 2026): pehla freeze.
+# 1.1 (28 Dec 2026, B2a, Gmail ke liye): ParsedEmail mein org_id, channel, source_ref (sab default ke saath,
+#     is liye 1.0 wala har code waise hi chalta hai). Enum Channel.
+CONTRACT_VERSION = "1.1"
 
 
 class Contract(BaseModel):

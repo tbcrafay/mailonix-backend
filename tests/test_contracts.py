@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 
 from mailonix.contracts import (
-    Attachment, AttachmentDisposition, Disposition, HeaderField, Link, LinkSource,
+    CONTRACT_VERSION, ActionOutcome, Attachment, AttachmentDisposition, Channel, Disposition, HeaderField, Link, LinkSource,
     ParsedEmail, Reason, Remediation, ScanReason, ScanResult, Signal, SignalStatus, Verdict,
 )
 
@@ -150,3 +150,30 @@ def test_enum_values_frozen():
     assert [v.value for v in Verdict] == ["low", "medium", "high", "critical", "unscanned"]
     assert [d.value for d in Disposition] == ["deliver", "quarantine", "block"]
     assert [r.value for r in Remediation] == ["banner", "strip_links", "isolate_attachment", "unscanned_banner"]
+    # v1.1 (B2a)
+    assert [c.value for c in Channel] == ["smtp", "gmail_api"]
+    assert [o.value for o in ActionOutcome] == ["done", "downgraded", "failed", "skipped"]
+
+
+# ---- v1.1 (B2a): org_id, channel, source_ref ----
+
+def test_contract_version_is_1_1():
+    assert CONTRACT_VERSION == "1.1"
+
+
+def test_v1_0_email_still_valid_with_defaults():
+    """1.0 wala code (bina naye fields) waise hi chalta hai."""
+    e = make_email()
+    assert (e.org_id, e.channel, e.source_ref) == (None, Channel.SMTP, None)
+
+
+def test_gmail_identity_roundtrip():
+    org = uuid4()
+    e = make_email(org_id=org, channel=Channel.GMAIL_API, source_ref="18c2f0a1")
+    back = ParsedEmail.model_validate_json(e.model_dump_json())
+    assert (back.org_id, back.channel, back.source_ref) == (org, Channel.GMAIL_API, "18c2f0a1")
+
+
+def test_unknown_channel_rejected():
+    with pytest.raises(ValidationError):
+        make_email(channel="imap")

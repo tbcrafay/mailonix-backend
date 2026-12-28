@@ -9,9 +9,12 @@ Istemal:
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from uuid import UUID
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from mailonix.tenancy import DEFAULT_ORG_ID
 
 
 class Settings(BaseSettings):
@@ -33,6 +36,9 @@ class Settings(BaseSettings):
     # Sirf in domains ki email qubool (open relay se bachao). Khaali = sab (sirf laptop par theek).
     accept_domains: str = ""
     max_message_bytes: int = Field(default=25 * 1024 * 1024, gt=0)   # is se bari email mana
+    # SMTP ki email kis company (tenant) ki maani jaye. Aarzi: Tareeqa 2 (D2/B4) mein recipient ke domain se
+    # company tay hogi. Default = migration wali "default" company (mailonix/tenancy.py).
+    smtp_default_org_id: UUID = DEFAULT_ORG_ID
 
     @property
     def accept_domain_names(self) -> frozenset[str]:

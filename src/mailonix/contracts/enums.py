@@ -1,4 +1,4 @@
-"""Mailonix ke saare frozen enums. Contract v1.0.
+"""Mailonix ke saare frozen enums. Contract v1.1 (v1.0 + Channel).
 
 Qaida: yahan koi value badalni ya hatani ho to pehle Rafay se poocho.
 Nayi value add karna bhi contract change hai (DB aur frontend dono par asar).
@@ -62,6 +62,23 @@ class LinkSource(StrEnum):
 class AttachmentDisposition(StrEnum):
     ATTACHMENT = "attachment"
     INLINE = "inline"
+
+
+class Channel(StrEnum):
+    """Email kis raaste se Mailonix tak aayi (v1.1). Parser ke baad sab raaste ek jaise hain;
+    yeh sirf batata hai ke kahan se aayi, taake checks aur portal farq samajh sakein."""
+
+    SMTP = "smtp"            # SMTP proxy (apna mail server ya gateway)
+    GMAIL_API = "gmail_api"  # Gmail API connector (inbox mein aane ke baad)
+
+
+class ActionOutcome(StrEnum):
+    """Faisle par amal ka nateeja (v1.1, email_actions table aur portal ke liye)."""
+
+    DONE = "done"                # jo policy ne kaha, woh ho gaya
+    DOWNGRADED = "downgraded"    # raaste ki taqat kam thi, nazdeek tareen amal kiya (maslan Gmail: block -> spam)
+    FAILED = "failed"            # amal ki koshish toot gayi (email gum nahi hoti; wajah detail mein)
+    SKIPPED = "skipped"          # kuch karne ki zaroorat nahi thi
 
 
 class UserRole(StrEnum):

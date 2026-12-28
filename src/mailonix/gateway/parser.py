@@ -34,6 +34,7 @@ from uuid import UUID, uuid4
 from mailonix.contracts import (
     Attachment,
     AttachmentDisposition,
+    Channel,
     HeaderField,
     Link,
     LinkSource,
@@ -262,6 +263,9 @@ def parse_email(
     helo: str | None = None,
     envelope_from: str | None = None,
     envelope_to: tuple[str, ...] = (),
+    org_id: UUID | None = None,
+    channel: Channel = Channel.SMTP,
+    source_ref: str | None = None,
 ) -> ParsedEmail:
     """Kachi email ko ParsedEmail banata hai. Kabhi exception nahi deta (contract ki ghalti ke siwa)."""
     envelope = dict(
@@ -271,6 +275,9 @@ def parse_email(
         helo=helo,
         envelope_from=envelope_from or None,
         envelope_to=tuple(envelope_to),
+        org_id=org_id,
+        channel=channel,
+        source_ref=source_ref,
         raw_path=raw_path,
     )
     try:
