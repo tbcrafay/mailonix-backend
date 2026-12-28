@@ -76,6 +76,28 @@ class Settings(BaseSettings):
     mailpit_smtp_host: str = "127.0.0.1"   # localhost nahi: Windows par pehle ::1 try hota hai (~2-3 s)
     mailpit_smtp_port: int = Field(default=1025, ge=1, le=65535)
 
+    # ---- Tareeqa 3: Gmail API connector (B2b) ----
+    # Switch: rehearsal = polling + Desktop OAuth client + localhost; live = Pub/Sub + Web client + domain callback.
+    gmail_mode: Literal["rehearsal", "live"] = "rehearsal"
+    # Google Cloud se download ki hui OAuth client JSON (Desktop ya Web). Raaz hai: repo ke BAHAR rakho.
+    google_oauth_client_file: Path = Path("../secrets/google_oauth_client.json")
+    gmail_scopes: str = "https://www.googleapis.com/auth/gmail.modify"
+    # Tokens DB mein isi chabi se encrypt hote hain (Fernet). Banana: README "Gmail connector" dekho. Kabhi commit nahi.
+    encryption_key: str = ""
+    gmail_poll_seconds: float = Field(default=15.0, gt=0)        # rehearsal: har kitne second history poochni
+    gmail_fallback_poll_seconds: float = Field(default=300.0, gt=0)  # live: Pub/Sub chhoot jaye to bhi itni der mein ek dafa
+    gmail_resync_limit: int = Field(default=20, ge=1, le=500)    # purana historyId: inbox ki aakhri kitni emails dobara dekhni
+    gmail_label_prefix: str = "Mailonix"                          # labels: Mailonix/Safe, Mailonix/Shak, Mailonix/Khatra
+    # Live (Pub/Sub). Rehearsal mein khaali.
+    gmail_pubsub_topic: str = ""            # projects/<project>/topics/<topic>
+    gmail_pubsub_subscription: str = ""     # projects/<project>/subscriptions/<sub>
+    google_service_account_file: Path | None = None   # Pub/Sub parhne wala service account (JSON). Raaz.
+    gmail_watch_renew_hours: float = Field(default=24.0, gt=0)    # watch 7 din chalta hai; hum rozana renew
+
+    @property
+    def gmail_scope_list(self) -> list[str]:
+        return [s for s in self.gmail_scopes.split() if s]
+
 
 @lru_cache
 def get_settings() -> Settings:

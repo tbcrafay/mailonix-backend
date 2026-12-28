@@ -1,7 +1,8 @@
-"""Core tables: organizations, users, emails, scan_results, signals, email_actions.
+"""Core tables: organizations, users, emails, scan_results, signals, email_actions, gmail_mailboxes.
 
 Gate 1: users, emails, scan_results, signals. B2a (28 Dec, Gmail ke liye): organizations (multi-tenant),
 emails mein org_id / channel / source_ref, email_actions (faisle par amal ka record).
+B2b (29 Dec, Gmail connector): gmail_mailboxes (jure hue Gmail mailboxes, encrypted token, sync ki halat).
 
 Gateway aur API (WP6) dono yahi models istemal karte hain.
 Naya table ya column: pehle tech lead se baat, phir ek hi banda migration banaye.
@@ -17,6 +18,7 @@ from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     Enum,
@@ -26,6 +28,7 @@ from sqlalchemy import (
     MetaData,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
     func,
     text,
@@ -205,3 +208,34 @@ class EmailActionRow(Base):
     email: Mapped[Email] = relationship(back_populates="actions")
 
     __table_args__ = (Index("ix_email_actions_email_id", "email_id"),)
+
+
+class GmailMailbox(Base):
+    """Ek jura hua Gmail mailbox (Tareeqa 3, B2b). Company ka admin/user "Connect Gmail" se jorta hai.
+
+    - `refresh_token` hamesha encrypted (mailonix.vault); saada token DB mein kabhi nahi.
+    - `last_history_id`: yahan tak ki emails dekhi ja chuki; sirf kaam poora hone ke baad aage barhta hai.
+    - `status`: active (chal raha), needs_reconnect (token khatam/wapas liya: dobara "Connect"), disabled.
+    - Amal ki settings mailbox ke hisaab se: quarantine par spam bhi ya sirf label; safe par label ya nahi.
+    """
+
+    __tablename__ = "gmail_mailboxes"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"))
+    email: Mapped[str] = mapped_column(String(320))
+    refresh_token_enc: Mapped[str] = mapped_column(Text)
+    scopes: Mapped[str] = mapped_column(Text)
+    last_history_id: Mapped[str | None] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(32), default="active")
+    spam_on_quarantine: Mapped[bool] = mapped_column(Boolean, default=True)    # faisla 28 Dec: label + spam
+    label_safe: Mapped[bool] = mapped_column(Boolean, default=False)           # safe email par bhi label?
+    watch_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))   # live (Pub/Sub)
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("org_id", "email", name="uq_gmail_mailboxes_org_id_email"),
+        CheckConstraint("status IN ('active', 'needs_reconnect', 'disabled')", name="status"),
+    )
