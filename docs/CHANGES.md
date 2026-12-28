@@ -5,6 +5,25 @@ tabdeeliyan us tareeqe ke neeche likhi hain jis ki wajah se aayin. Naya upar.
 
 ## Tareeqa 3: Gmail API connector
 
+### B2b: Gmail connector (`feat/b2b-gmail-connector`, 29 Dec 2026)
+
+| Tabdeeli | Kahan | Kyun |
+| --- | --- | --- |
+| GmailAuth: client JSON (Desktop/Web), PKCE, loopback (rehearsal), token refresh | `connectors/gmail/oauth.py` | Gmail asli hai: har mode mein OAuth |
+| GmailClient (`httpx`, async): history, raw, modify, labels, insert, watch; 401/429/5xx ka sambhal | `connectors/gmail/client.py` | Baqi code Google ko seedha nahi bulata |
+| ChangeSource: `PollingSource` (rehearsal) / `PubSubHub` + `PubSubSource` + service account JWT (live) | `connectors/gmail/sources.py` | Switch: `GMAIL_MODE` |
+| GmailIngestor: chhantai (SENT/DRAFT, apni copy), resync, historyId sirf kaam ke baad | `connectors/gmail/ingestor.py` | Email chhoote nahi, dobara scan na ho, loop na bane |
+| GmailActionAdapter: label (Safe/Shak/Khatra) + spam; block/banner `downgraded` | `connectors/gmail/actions.py` | Faisla 28 Dec: quarantine = label + spam |
+| MailboxWorker + runner `python -m mailonix.connectors.gmail`; live switch ki jaanch | `connectors/gmail/worker.py` | Har mailbox ka nigraan; token khatam = needs_reconnect |
+| TokenVault (Fernet, `ENCRYPTION_KEY`) | `vault.py` | Refresh token DB mein kabhi saada nahi |
+| DB: `gmail_mailboxes` | `db/models.py`, migration `bcae87e1b13d` | Jure hue mailboxes, token, historyId, halat, settings |
+| MailboxRepo (+ nayi company `--org-name`) | `connectors/gmail/mailboxes.py` | Multi-tenant: mailbox kisi company ka |
+| Scripts `gmail_connect.py`, `gmail_seed.py` | `scripts/` | Jorna; test emails inbox mein (jaali sender ke baghair) |
+| Settings `GMAIL_*`, `GOOGLE_*`, `ENCRYPTION_KEY`; libraries `httpx`, `cryptography` | `config.py`, `.env.example`, `pyproject.toml` | Sab config se, code se nahi |
+| `test_config` terminal ke variables se be-asar | `tests/test_config.py` | `LAB_TRUST_XCLIENT` wala masla (28 Dec) |
+
+Tests: 162 se 186 (`test_gmail.py`: nakli Google se poora raasta, Pub/Sub aur service account bhi).
+
 ### B2a: core mein woh tabdeeliyan jo Gmail ko chahiyen (`feat/b2a-core-for-gmail`, 28 Dec 2026)
 
 Is PR ke baad bhi purana SMTP + Mailpit wala raasta bilkul waisa chalta hai; Gmail connector khud B2b mein aayega.

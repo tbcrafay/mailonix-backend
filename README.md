@@ -122,6 +122,38 @@ Email kisi bhi raaste se aaye (abhi SMTP; aage Gmail API), core ka ek hi darwaza
 - `python scripts/show_scans.py -n 3` ab har scan ke saath raasta, company aur amal bhi dikhata hai.
 - Kya badla aur kyun, tareeqe ke hisaab se: `docs/CHANGES.md`.
 
+## Gmail connector (Tareeqa 3, B2b)
+
+Asli Gmail mailbox Mailonix se jurta hai: nayi email inbox mein aaye to Mailonix use uthata hai, scan karta hai,
+aur faisle ke mutabiq Gmail mein label / spam lagata hai. Design: "D1: Gmail API connector" PDF. Code:
+`src/mailonix/connectors/gmail/`.
+
+**Ek dafa ki tayyari:**
+1. Google Cloud project, Gmail API on, Google Auth Platform (External, Testing, test users), scope `gmail.modify`,
+   Desktop client; JSON `C:\Mailonix\secrets\google_oauth_client.json` mein (repo ke bahar).
+2. `.env` mein `ENCRYPTION_KEY` (banane ki command `.env.example` mein) aur `GOOGLE_OAUTH_CLIENT_FILE`.
+3. `alembic upgrade head` (table `gmail_mailboxes`).
+
+**Jorna aur chalana:**
+```powershell
+python scripts/gmail_connect.py                 # browser khulega; test user se login; "Continue"
+python scripts/gmail_connect.py --list          # jure hue mailboxes aur halat
+python -m mailonix.connectors.gmail             # connector (Ctrl+C se band)
+python scripts/gmail_seed.py --mailbox aap@gmail.com tests/samples/04_reply_to_mismatch.eml   # test email inbox mein
+python scripts/show_scans.py -n 3               # raasta gmail_api, amal: gmail ...
+```
+
+| Policy | Gmail mein |
+| --- | --- |
+| deliver | kuch nahi (mailbox setting ho to label Mailonix/Safe) |
+| deliver + banner / unscanned | label Mailonix/Shak (banner WP5 mein) |
+| quarantine | label Mailonix/Khatra + SPAM (setting se sirf label) |
+| block | quarantine ki tarah (Gmail mein block mumkin nahi) |
+
+**Switch:** `GMAIL_MODE=rehearsal` (polling, muft) ya `live` (Pub/Sub + watch; topic, subscription aur service
+account ke baghair app shuru hi nahi hoti). Testing mode mein Google ka token 7 din chalta hai; phir mailbox
+`needs_reconnect` ho jata hai aur `gmail_connect.py` dobara chalana hota hai.
+
 ## Checks
 
 Har check `ParsedEmail` leta hai aur `Signal` deta hai. Saancha `src/mailonix/checks/base.py` mein, list `registry.py` mein.
