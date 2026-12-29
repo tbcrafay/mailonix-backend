@@ -3,6 +3,32 @@
 Har tareeqa (email Mailonix tak aane ka raasta) apni tabdeeliyan khud laata hai. Yahan har PR ki
 tabdeeliyan us tareeqe ke neeche likhi hain jis ki wajah se aayin. Naya upar.
 
+## Tareeqa 2: apna mail server (Postfix)
+
+### B4: Postfix ke saath (`feat/b4-mailserver`, 29 Dec 2026)
+
+| Tabdeeli | Kahan | Kyun |
+| --- | --- | --- |
+| XFORWARD: EHLO mein sirf bharosemand IPs ko bataya, ADDR/HELO/NAME/PROTO/SOURCE; tarteeb XCLIENT > XFORWARD > connection | `gateway/smtp_server.py` | Postfix ke peeche bhi SPF ko asli bhejne wale ka IP mile |
+| TenantResolver: recipient domain -> company; ek email kai companies = alag scan/delivery; live mein anjaan = 550 | `gateway/tenants.py`, `smtp_server.py` | Multi-tenant: har company ka data aur faisla alag (D2) |
+| Jawab 250 / 451 / 550 / 554 amal dekh kar | `smtp_server.py`, `pipeline.py` (`run()` -> `Processed`) | Delivery toote to Postfix dobara bheje (email gum na ho); before-queue mein block = 550 |
+| Pehle wala fail-open ab switch: andar kuch toote to default 451 | `SMTP_TEMPFAIL_ON_DELIVERY_ERROR` | Postfix ke peeche 250 dena = email Postfix se nikal gayi aur inbox tak nahi pahunchi |
+| `SmtpDelivery` (host/port/TLS/login) + `Received:` header; Mailpit ab isi ki ek setting | `gateway/delivery.py` | Wapsi company ke Postfix ko; email ka safar saaf |
+| RouteBook: company ka apna wapsi ka raasta, password encrypted | `gateway/tenants.py`, `vault.py` | Har company ka server alag |
+| `RelayAction`: reject sirf `SMTP_REJECT_MODE=reject` aur ek company par; warna block -> quarantine (`downgraded`) | `gateway/actions.py` | After-queue mein 550 = backscatter (D2 faisla a) |
+| Loop ki rok (`SMTP_MAX_HOPS`) | `smtp_server.py` | Ghalat Postfix config se email chakkar na kaate |
+| Live switch ki jaanch (`SMTP_MODE=live`) | `smtp_server.py` `check_live_ready` | Laptop wali dheeli settings asli server par na chalein |
+| DB: `org_domains`, `smtp_routes` | `db/models.py`, migration `98e5e198d4c3` | Domain -> company; company -> wapsi ka raasta |
+| Script `tenants.py` (domains, raaste) | `scripts/` | Portal (B3) se pehle intezam |
+| Lab Postfix (Docker, profile `postfix`): after-queue :2526, before-queue :2527, wapsi :10026 | `lab/postfix/`, `docker-compose.yml` | Rehearsal bilkul asli Postfix se |
+| `replay_eml.py` Postfix ke XCLIENT (220) ke saath | `gateway/replay.py` | Replay -> Postfix -> Mailonix, asli IP ke saath |
+| VPS kit (asli company server ke qadam) | `docs/VPS-KIT.md` | Switch on karne ka din aaye to tayyar |
+| Settings `SMTP_MODE`, `XFORWARD_TRUSTED_IPS`, `SMTP_REJECT_MODE`, `SMTP_TEMPFAIL_ON_DELIVERY_ERROR`, `SMTP_MAX_HOPS`, `TENANT_CACHE_SECONDS`, `SMTP_RELAY_*`; `DELIVERY=gmail` (kabhi istemal nahi hua) hata kar `smtp` | `config.py`, `.env.example` | Sab config se |
+
+Tests: 186 se 211 (`test_mailserver.py`: XFORWARD, companies, 451/550/554, raaste, live jaanch, DB loaders).
+Rafay ki machine par lab Postfix ka connect ~1 s (reverse DNS) naapa; `smtpd_peername_lookup = no` se ilaaj.
+Asli Postfix 3.8 ke saath bhi chalaya (after-queue, before-queue 550, 451 -> qatar -> dobara, do companies).
+
 ## Tareeqa 3: Gmail API connector
 
 ### B2b: Gmail connector (`feat/b2b-gmail-connector`, 29 Dec 2026)

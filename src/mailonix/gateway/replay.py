@@ -54,7 +54,9 @@ def send_eml(
             if client_ip or helo:
                 attrs = " ".join(f"{k}={v}" for k, v in (("ADDR", client_ip), ("HELO", helo)) if v)
                 code, msg = smtp.docmd("XCLIENT", attrs)
-                if code != 250:
+                if code == 220:          # Postfix (B4 lab): XCLIENT ke baad naya greeting, dobara EHLO
+                    smtp.ehlo()
+                elif code != 250:
                     return ReplayResult(False, code, f"XCLIENT mana: {msg.decode(errors='replace')}", 0.0, sender, rcpts)
             smtp.mail(sender)
             refused = [r for r in rcpts if smtp.rcpt(r)[0] not in (250, 251)]

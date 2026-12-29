@@ -1,8 +1,10 @@
-"""Core tables: organizations, users, emails, scan_results, signals, email_actions, gmail_mailboxes.
+"""Core tables: organizations, users, emails, scan_results, signals, email_actions, gmail_mailboxes,
+org_domains, smtp_routes.
 
 Gate 1: users, emails, scan_results, signals. B2a (28 Dec, Gmail ke liye): organizations (multi-tenant),
 emails mein org_id / channel / source_ref, email_actions (faisle par amal ka record).
 B2b (29 Dec, Gmail connector): gmail_mailboxes (jure hue Gmail mailboxes, encrypted token, sync ki halat).
+B4 (29 Dec, apna mail server): org_domains (domain -> company), smtp_routes (company ka wapsi ka raasta).
 
 Gateway aur API (WP6) dono yahi models istemal karte hain.
 Naya table ya column: pehle tech lead se baat, phir ek hi banda migration banaye.
@@ -25,6 +27,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Index,
+    Integer,
     MetaData,
     String,
     Text,
@@ -238,4 +241,43 @@ class GmailMailbox(Base):
     __table_args__ = (
         UniqueConstraint("org_id", "email", name="uq_gmail_mailboxes_org_id_email"),
         CheckConstraint("status IN ('active', 'needs_reconnect', 'disabled')", name="status"),
+    )
+
+
+class OrgDomain(Base):
+    """Company ke email domains (B4). SMTP ki email ka recipient domain yahan se company tak le jata hai.
+
+    `verified`: domain company ka hi hai, is ki tasdeeq (aage DNS TXT se). Live mode mein sirf tasdeeq shuda
+    domain maane jate hain; rehearsal mein sab.
+    """
+
+    __tablename__ = "org_domains"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"))
+    domain: Mapped[str] = mapped_column(String(253), unique=True)    # chhote harf, aakhri "." ke baghair
+    verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (CheckConstraint("domain = lower(domain)", name="domain_lowercase"),)
+
+
+class SmtpRoute(Base):
+    """Company ka wapsi ka raasta (B4): scan ke baad email kis mail server ko jaye (maslan us ka Postfix :10026).
+    Na ho to `.env` ka default (DELIVERY / SMTP_RELAY_*). Password hamesha encrypted (mailonix.vault)."""
+
+    __tablename__ = "smtp_routes"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"), unique=True)
+    host: Mapped[str] = mapped_column(String(253))
+    port: Mapped[int] = mapped_column(Integer)
+    tls: Mapped[str] = mapped_column(String(16), default="none")
+    username: Mapped[str | None] = mapped_column(String(320))
+    password_enc: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        CheckConstraint("tls IN ('none', 'starttls', 'ssl')", name="tls"),
+        CheckConstraint("port BETWEEN 1 AND 65535", name="port"),
     )

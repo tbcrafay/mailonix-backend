@@ -36,13 +36,39 @@ class Settings(BaseSettings):
     # Sirf in domains ki email qubool (open relay se bachao). Khaali = sab (sirf laptop par theek).
     accept_domains: str = ""
     max_message_bytes: int = Field(default=25 * 1024 * 1024, gt=0)   # is se bari email mana
-    # SMTP ki email kis company (tenant) ki maani jaye. Aarzi: Tareeqa 2 (D2/B4) mein recipient ke domain se
-    # company tay hogi. Default = migration wali "default" company (mailonix/tenancy.py).
+    # SMTP ki email ki company recipient ke domain se tay hoti hai (`org_domains`, B4). Rehearsal mein jo domain
+    # kisi company ka na ho woh is company mein jata hai. Default = migration wali "default" company.
     smtp_default_org_id: UUID = DEFAULT_ORG_ID
+
+    # ---- Tareeqa 2: apna mail server (B4) ----
+    # Switch: rehearsal = laptop (anjaan domain -> default company); live = asli (anjaan domain -> 550,
+    # startup par hifazati jaanch: XCLIENT band, trusted IPs aur tasdeeq shuda domains lazmi).
+    smtp_mode: Literal["rehearsal", "live"] = "rehearsal"
+    # Kin IPs/networks ka XFORWARD (asli bhejne wale ka IP/HELO) maana jaye: company ka Postfix / tunnel.
+    # Comma se alag, CIDR bhi chalta hai. Inhi ko EHLO mein XFORWARD bataya jata hai.
+    xforward_trusted_ips: str = "127.0.0.1,::1"
+    # Block par kya: quarantine (default, after-queue: backscatter se bachao) ya reject (550; sirf before-queue
+    # yani Postfix smtpd_proxy_filter ke saath).
+    smtp_reject_mode: Literal["quarantine", "reject"] = "quarantine"
+    # Aage na bhej sake (ya scan se pehle kuch toote) to 451: bhejne wala (Postfix) baad mein dobara bhejta hai.
+    smtp_tempfail_on_delivery_error: bool = True
+    # Email mein itne `X-Mailonix-Scan-Id` pehle se hon to chakkar (loop) samjho: 554, dobara scan nahi
+    smtp_max_hops: int = Field(default=3, ge=1)
+    # org_domains / smtp_routes DB se kitni der baad dobara parhe jayen
+    tenant_cache_seconds: float = Field(default=60.0, gt=0)
 
     @property
     def accept_domain_names(self) -> frozenset[str]:
         return frozenset(d.strip().lower().rstrip(".") for d in self.accept_domains.split(",") if d.strip())
+
+    @property
+    def xforward_trusted_networks(self) -> tuple:
+        import ipaddress
+        nets = []
+        for item in self.xforward_trusted_ips.split(","):
+            if item.strip():
+                nets.append(ipaddress.ip_network(item.strip(), strict=False))
+        return tuple(nets)
 
     @property
     def raw_dir(self) -> Path:
@@ -72,9 +98,17 @@ class Settings(BaseSettings):
 
     # Adapters
     ti_mode: Literal["live", "mock", "hybrid"] = "mock"
-    delivery: Literal["mailpit", "gmail"] = "mailpit"
+    # Faisle ke baad SMTP par aage kahan: mailpit (laptop ka nakli inbox) ya smtp (SMTP_RELAY_*: maslan
+    # company ka Postfix :10026). Dono ek hi code (SmtpDelivery). Company ka apna raasta `smtp_routes` mein ho
+    # to woh is se pehle.
+    delivery: Literal["mailpit", "smtp"] = "mailpit"
     mailpit_smtp_host: str = "127.0.0.1"   # localhost nahi: Windows par pehle ::1 try hota hai (~2-3 s)
     mailpit_smtp_port: int = Field(default=1025, ge=1, le=65535)
+    smtp_relay_host: str = "127.0.0.1"
+    smtp_relay_port: int = Field(default=10026, ge=1, le=65535)
+    smtp_relay_tls: Literal["none", "starttls", "ssl"] = "none"
+    smtp_relay_username: str = ""
+    smtp_relay_password: str = ""
 
     # ---- Tareeqa 3: Gmail API connector (B2b) ----
     # Switch: rehearsal = polling + Desktop OAuth client + localhost; live = Pub/Sub + Web client + domain callback.
