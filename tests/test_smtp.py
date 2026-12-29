@@ -103,10 +103,21 @@ def test_fail_open_when_processing_breaks(gateway):
     async def broken(parsed):
         raise RuntimeError("andar kuch toot gaya")
 
-    settings, _ = gateway(process=broken)
+    settings, _ = gateway(process=broken, smtp_tempfail_on_delivery_error=False)
     r = send(settings, "01_plain.eml")
     assert r.ok and r.code == 250                                             # email qubool
     assert len(list(settings.raw_dir.iterdir())) == 1                         # aur mehfooz
+
+
+def test_tempfail_when_processing_breaks(gateway):
+    """B4 default: andar kuch toote to 451, taake Postfix email rakh kar dobara bheje (gum na ho)."""
+    async def broken(parsed):
+        raise RuntimeError("andar kuch toot gaya")
+
+    settings, _ = gateway(process=broken)
+    r = send(settings, "01_plain.eml")
+    assert not r.ok and r.code == 451
+    assert len(list(settings.raw_dir.iterdir())) == 1                         # kachi copy phir bhi
 
 
 def test_too_big_message_refused(gateway):

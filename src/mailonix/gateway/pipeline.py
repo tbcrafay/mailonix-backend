@@ -6,6 +6,9 @@ B2a: aage bhejne ka kaam ab "action adapter" karta hai (gateway/actions.py). SMT
 (aaj Mailpit), Gmail ke liye B2b ka Gmail adapter. Pipeline ko raasta maloom nahi; adapter jo amal kare
 woh `email_actions` mein likha jata hai.
 
+B4: `run()` faisla aur amal dono lautata hai (`Processed`), taake SMTP darwaza amal dekh kar 250 / 451 / 550
+de. `__call__` pehle ki tarah sirf ScanResult (tests aur purane bulane wale ke liye).
+
 Hifazat (fail-open, SRS FR-8.9 / NFR-8):
 - Poora scan `SCAN_TIMEOUT_SECONDS` se zyada le, ya andar kuch toote: verdict `unscanned`, policy ke mutabiq deliver.
 - DB save toote: log mein ERROR, lekin email phir bhi deliver (email gum nahi hoti).
@@ -22,13 +25,21 @@ from dataclasses import dataclass
 from mailonix.checks import load_checks
 from mailonix.config import Settings
 from mailonix.contracts import ParsedEmail, ScanResult
-from mailonix.gateway.actions import ActionAdapter, RelayAction
+from mailonix.gateway.actions import ActionAdapter, ActionRecord, RelayAction
 from mailonix.gateway.delivery import Delivery, make_delivery
 from mailonix.gateway.fusion import FusionConfig, build_scan_result, load_fusion_config, unscanned_result
 from mailonix.gateway.orchestrator import Orchestrator
 from mailonix.gateway.store import ScanStore, SqlScanStore
 
 log = logging.getLogger("mailonix.pipeline")
+
+
+@dataclass(frozen=True)
+class Processed:
+    """Ek email ka poora nateeja: faisla (ScanResult) aur us par kya amal hua (ActionRecord)."""
+
+    result: ScanResult
+    action: ActionRecord
 
 
 @dataclass
@@ -62,6 +73,11 @@ class ScanPipeline:
         )
 
     async def __call__(self, parsed: ParsedEmail) -> ScanResult:
+        return (await self.run(parsed)).result
+
+    async def run(self, parsed: ParsedEmail) -> "Processed":
+        """Poora kaam: scan, save, amal. Faisla aur amal ka record dono lautata hai (SMTP darwaze ko amal
+        dekh kar 250/451/550 chunna hota hai, B4)."""
         result = await self.scan(parsed)
 
         # Har marhale ka waqt alag naapa jata hai, taake hold lamba ho to pata chale kahan gaya.
@@ -88,7 +104,7 @@ class ScanPipeline:
             result.action.value, delivered, top, list(result.unavailable) or "-", result.latency_ms,
             save_ms, deliver_ms,
         )
-        return result
+        return Processed(result, record)
 
 
 def build_pipeline(
@@ -96,8 +112,10 @@ def build_pipeline(
     store: ScanStore | None = None,
     delivery: Delivery | None = None,
     action: ActionAdapter | None = None,
+    routes=None,
 ) -> ScanPipeline:
-    """`action` na diya jaye to SMTP relay (`delivery`, ya `.env` ka DELIVERY). Gmail raasta apna adapter deta hai."""
+    """`action` na diya jaye to SMTP relay: `delivery` (ya `.env` ka DELIVERY), aur `routes` (RouteBook) ho to
+    har company ka apna raasta. Gmail raasta apna adapter deta hai."""
     loaded = load_checks(settings)
     fusion = load_fusion_config(settings.fusion_config, known_checks=set(loaded.names) | _all_known_names())
     return ScanPipeline(
@@ -105,7 +123,11 @@ def build_pipeline(
         fusion=fusion,
         checks_fingerprint=loaded.fingerprint,
         store=store or SqlScanStore(),
-        action=action or RelayAction(delivery or make_delivery(settings), name=f"relay_{settings.delivery}"),
+        action=action or RelayAction(
+            delivery or make_delivery(settings), name=f"relay_{settings.delivery}",
+            routes=routes.delivery_for if routes is not None else None,
+            reject_capable=settings.smtp_reject_mode == "reject",
+        ),
         scan_timeout_seconds=settings.scan_timeout_seconds,
     )
 

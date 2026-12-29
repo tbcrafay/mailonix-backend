@@ -1,4 +1,6 @@
 # Gate 1: sirf infrastructure (PostgreSQL + Mailpit). Gateway khud Python venv mein chalta hai.
+# B4: lab Postfix (company ka apna mail server, Tareeqa 2) ikhtiyari hai, sirf profile se chalta hai:
+#     docker compose --profile postfix up -d --build
 # Memory limits 6 GB RAM wale laptop ke hisab se rakhe hain.
 
 services:
@@ -33,6 +35,26 @@ services:
       - "127.0.0.1:1025:1025"   # SMTP: delivery adapter yahan bhejta hai
       - "127.0.0.1:8025:8025"   # Web UI: http://localhost:8025
     mem_limit: 128m
+    restart: unless-stopped
+
+  # Tareeqa 2 ki rehearsal (B4): company ka Postfix. Email: replay -> Postfix -> Mailonix (laptop) -> Postfix -> Mailpit
+  postfix:
+    profiles: ["postfix"]
+    build: ./lab/postfix
+    container_name: mailonix-postfix
+    environment:
+      LAB_DOMAINS: "ssuet-lab.test beta-lab.test"       # yeh Postfix kin domains ki email leta hai
+      MAILONIX_FILTER: "[host.docker.internal]:2525"     # laptop par chalta Mailonix proxy
+      RELAYHOST: "[mailpit]:1025"                        # scan ke baad (lab mein mailbox server ki jagah Mailpit)
+      MYHOSTNAME: "postfix.ssuet-lab.test"
+    # Linux (Docker Engine) par host.docker.internal khud nahi hota; wahan yeh line kholo:
+    # extra_hosts: ["host.docker.internal:host-gateway"]
+    ports:
+      - "127.0.0.1:2526:25"       # after-queue darwaza (default): replay yahan bhejo
+      - "127.0.0.1:2527:26"       # before-queue darwaza (SMTP_REJECT_MODE=reject ke saath)
+      - "127.0.0.1:10026:10026"   # wapsi: Mailonix scan ke baad yahan deta hai (SMTP_RELAY_PORT)
+    depends_on: [mailpit]
+    mem_limit: 64m
     restart: unless-stopped
 
 volumes:

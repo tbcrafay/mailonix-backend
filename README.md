@@ -115,9 +115,9 @@ python scripts/show_scans.py -n 3        # database se aakhri scans, har check k
 Email kisi bhi raaste se aaye (abhi SMTP; aage Gmail API), core ka ek hi darwaza hai: `gateway/ingest.py`
 (`IngestService`): kachi copy save -> parse -> scan -> DB -> **action adapter** -> amal ka record (`email_actions`).
 
-- Har email kisi company ki hai (`emails.org_id`, table `organizations`). Migration ek "default" company banati hai;
-  SMTP ki email abhi usi ki maani jati hai (`SMTP_DEFAULT_ORG_ID`). Kis raaste se aayi: `emails.channel`.
-- Amal raaste ka adapter karta hai (`gateway/actions.py`). SMTP ke liye `RelayAction` (Mailpit). Policy ne kya
+- Har email kisi company ki hai (`emails.org_id`, table `organizations`). Migration ek "default" company banati hai.
+  SMTP ki email ki company recipient ke domain se (B4, neeche). Kis raaste se aayi: `emails.channel`.
+- Amal raaste ka adapter karta hai (`gateway/actions.py`). SMTP ke liye `RelayAction`. Policy ne kya
   maanga aur asal mein kya hua, dono `email_actions` mein (`done` / `downgraded` / `failed` / `skipped`).
 - `python scripts/show_scans.py -n 3` ab har scan ke saath raasta, company aur amal bhi dikhata hai.
 - Kya badla aur kyun, tareeqe ke hisaab se: `docs/CHANGES.md`.
@@ -153,6 +153,42 @@ python scripts/show_scans.py -n 3               # raasta gmail_api, amal: gmail 
 **Switch:** `GMAIL_MODE=rehearsal` (polling, muft) ya `live` (Pub/Sub + watch; topic, subscription aur service
 account ke baghair app shuru hi nahi hoti). Testing mode mein Google ka token 7 din chalta hai; phir mailbox
 `needs_reconnect` ho jata hai aur `gmail_connect.py` dobara chalana hota hai.
+
+## Apna mail server (Tareeqa 2, B4)
+
+Company ka apna Postfix pehle email leta hai, Mailonix ko scan ke liye deta hai, Mailonix scan ke baad usi Postfix
+ko wapas deta hai (port 10026), phir Postfix mailboxes tak. Design: "D2: Apna mail server" PDF.
+Lab mein company ka Postfix Docker mein (`lab/postfix/`), mailbox server ki jagah Mailpit.
+
+```
+replay --> Postfix :2526 --(content_filter, XFORWARD)--> Mailonix :2525 --> Postfix :10026 --> Mailpit
+```
+
+**Chalana (lab):**
+```powershell
+docker compose --profile postfix up -d --build          # Postgres + Mailpit + Postfix
+alembic upgrade head                                     # tables org_domains, smtp_routes
+python scripts/tenants.py --add-domain ssuet-lab.test --org lab --org-name "SSUET Lab" --verified
+# .env: DELIVERY=smtp  (SMTP_RELAY_HOST=127.0.0.1, SMTP_RELAY_PORT=10026)
+python -m mailonix.gateway.smtp_server                   # Terminal 1
+python scripts/replay_eml.py tests/samples --port 2526 --client-ip 203.0.113.9 --helo mail.evil.test   # Terminal 2
+python scripts/show_scans.py -n 3
+```
+Proxy ke log mein `ip=203.0.113.9 (xforward)`: Postfix ne asli bhejne wale ka IP Mailonix tak pahunchaya.
+Mailpit mein email ke upar `Received: ... by mailonix.lab.test (Mailonix)` aur `X-Mailonix-*` headers.
+
+| Cheez | Kaise |
+| --- | --- |
+| Company kaun | recipient ka domain -> `org_domains`. Ek email mein kai companies = har company ka alag scan aur delivery |
+| Anjaan domain | rehearsal: "default" company. live: RCPT par 550 |
+| Wapsi ka raasta | company ka `smtp_routes` (`tenants.py --route`), warna `.env` (`DELIVERY`, `SMTP_RELAY_*`) |
+| Aage na bhej sake | 451: Postfix email qatar mein rakh kar dobara bhejta hai (`SMTP_TEMPFAIL_ON_DELIVERY_ERROR`) |
+| Block | default quarantine. `SMTP_REJECT_MODE=reject` + before-queue darwaza (lab :2527) = 550 bhejne wale ko |
+| Chakkar (loop) | 3 `X-Mailonix-Scan-Id` = 554 (Postfix ka 10026 darwaza filter ke baghair hona chahiye) |
+
+**Switch:** `SMTP_MODE=rehearsal` (laptop) ya `live`. Live mein proxy tab hi chalta hai jab `LAB_TRUST_XCLIENT=false`,
+`XFORWARD_TRUSTED_IPS` diye hon, kam az kam ek tasdeeq shuda domain ho aur `DELIVERY=smtp` ho.
+Asli company server par kya karna hai: `docs/VPS-KIT.md`.
 
 ## Checks
 

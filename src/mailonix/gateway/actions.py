@@ -3,7 +3,7 @@
 Policy ek AAM faisla deti hai (`ScanResult.action` = deliver / quarantine / block, aur `remediations`).
 Har raaste ki taqat alag hai, is liye amal har raaste ka adapter karta hai:
 
-    SMTP relay (Mailpit, aage asli mail server)   deliver, quarantine (aage B4/B5 mein reject bhi)
+    SMTP relay (Mailpit, company ka Postfix)      deliver, quarantine; reject (550) sirf SMTP_REJECT_MODE=reject
     Gmail API (B2b)                               label, spam, trash, banner copy; reject nahi
 
 Adapter ki `capabilities` batati hai ke woh kya kar sakta hai. Jo amal us ki taqat se bahar ho, adapter
@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -27,6 +29,11 @@ from mailonix.contracts import ActionOutcome, Disposition, ParsedEmail, ScanResu
 from mailonix.gateway.delivery import Delivery
 
 log = logging.getLogger("mailonix.actions")
+
+# SMTP darwaza har email se pehle batata hai ke is waqt 550 dena mumkin hai ya nahi (B4). Sirf tab jab
+# SMTP_REJECT_MODE=reject ho AUR email ke saare recipients ek hi company ke hon (ek SMTP jawab sab ke liye
+# hota hai). Baqi har jagah (Gmail, tests) default False: block -> quarantine.
+SMTP_REJECT_ALLOWED: ContextVar[bool] = ContextVar("smtp_reject_allowed", default=False)
 
 
 class Capability(StrEnum):
@@ -56,32 +63,52 @@ class ActionAdapter(Protocol):
 
 
 class RelayAction:
-    """SMTP par aage bhejne wala adapter (aaj: Mailpit). Purana G1.3 wala rawayya bilkul wahi hai:
-    deliver = aage bhejo; quarantine/block = Mailonix ke paas rakho, inbox nahi bhejo."""
+    """SMTP par aage bhejne wala adapter (Mailpit, ya company ka Postfix).
 
-    capabilities = frozenset({Capability.DELIVER, Capability.QUARANTINE})
+    deliver     aage bhejo (company ka raasta `routes` se, warna `delivery`)
+    quarantine  Mailonix ke paas rakho, inbox nahi
+    block       550 mumkin ho (SMTP_REJECT_ALLOWED) to reject: SMTP darwaza bhejne wale ko 550 deta hai.
+                Warna quarantine ki tarah rakho, `downgraded` (after-queue mein 550 = backscatter, D2).
+    """
 
-    def __init__(self, delivery: Delivery, name: str = "relay") -> None:
+    def __init__(self, delivery: Delivery, name: str = "relay",
+                 routes: Callable[[object], Delivery] | None = None, reject_capable: bool = False) -> None:
         self.delivery = delivery
         self.name = name
+        self.routes = routes                       # org_id -> Delivery (RouteBook.delivery_for)
+        caps = {Capability.DELIVER, Capability.QUARANTINE}
+        if reject_capable:
+            caps.add(Capability.REJECT)
+        self.capabilities = frozenset(caps)
+
+    def _delivery_for(self, parsed: ParsedEmail) -> Delivery:
+        return self.routes(parsed.org_id) if self.routes is not None else self.delivery
 
     async def apply(self, parsed: ParsedEmail, result: ScanResult) -> ActionRecord:
         requested = result.action
         if requested is Disposition.DELIVER:
             try:
+                delivery = self._delivery_for(parsed)
                 raw = Path(parsed.raw_path).read_bytes()
-                await asyncio.to_thread(self.delivery.deliver, raw, parsed, result)
+                await asyncio.to_thread(delivery.deliver, raw, parsed, result)
             except Exception as exc:
                 log.exception("email %s deliver nahi hui (kachi copy %s mein hai)", parsed.email_id, parsed.raw_path)
                 return ActionRecord(self.name, requested, ActionOutcome.FAILED, "DELIVERY FAILED",
                                     {"error": f"{type(exc).__name__}: {exc}"[:500]})
-            return ActionRecord(self.name, requested, ActionOutcome.DONE, "delivered",
-                                {"recipients": list(parsed.envelope_to)})
+            detail = {"recipients": list(parsed.envelope_to)}
+            if self.routes is not None:
+                detail["via"] = repr(delivery)
+            return ActionRecord(self.name, requested, ActionOutcome.DONE, "delivered", detail)
 
         if requested is Disposition.QUARANTINE:
             return ActionRecord(self.name, requested, ActionOutcome.DONE, "quarantine (inbox nahi gayi)",
                                 {"held_at": parsed.raw_path})
 
-        # BLOCK: SMTP par 550 wala reject B4/B5 mein aayega. Tab tak quarantine ki tarah rakhte hain.
+        if Capability.REJECT in self.capabilities and SMTP_REJECT_ALLOWED.get():
+            return ActionRecord(self.name, requested, ActionOutcome.DONE, "reject (550 bhejne wale ko)",
+                                {"smtp_reply": 550, "held_at": parsed.raw_path})
+        why = ("SMTP_REJECT_MODE=quarantine (after-queue: 550 = backscatter)"
+               if Capability.REJECT not in self.capabilities
+               else "recipients kai companies ke: ek 550 sab ke liye nahi de sakte")
         return ActionRecord(self.name, requested, ActionOutcome.DOWNGRADED, "block -> quarantine (inbox nahi gayi)",
-                            {"held_at": parsed.raw_path, "why": "reject abhi is raaste par bana nahi"})
+                            {"held_at": parsed.raw_path, "why": why})

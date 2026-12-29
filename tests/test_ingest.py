@@ -110,8 +110,9 @@ def parsed_on_disk(tmp_path, make_email):
     return make_email(raw_path=str(path))
 
 
-def test_relay_capabilities_have_no_reject_yet():
+def test_relay_capabilities_reject_only_in_reject_mode():
     assert RelayAction(FakeDelivery()).capabilities == {Capability.DELIVER, Capability.QUARANTINE}
+    assert Capability.REJECT in RelayAction(FakeDelivery(), reject_capable=True).capabilities
 
 
 async def test_relay_delivers(tmp_path, make_email):
