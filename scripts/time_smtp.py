@@ -6,6 +6,7 @@ Kab kaam aata hai: delivery sust ho to pata chale ke waqt kahan ja raha hai.
 
     python scripts/time_smtp.py                      (Mailpit: 127.0.0.1:1025, 3 dafa)
     python scripts/time_smtp.py --port 2525 -n 5     (Mailonix proxy khud)
+    python scripts/time_smtp.py --port 2525 --starttls   (TLS ke saath; "tls" khaana alag)
 
 Ek chhoti test email bhejta hai (test@lab.test ko). Mailpit ki inbox mein "time_smtp" subject se nazar aayegi.
 """
@@ -14,14 +15,15 @@ from __future__ import annotations
 
 import argparse
 import smtplib
+import ssl
 import statistics
 import time
 from email.message import EmailMessage
 
-STAGES = ("connect", "ehlo", "mail_rcpt", "data", "quit")
+STAGES = ("connect", "ehlo", "tls", "mail_rcpt", "data", "quit")
 
 
-def one_round(host: str, port: int, helo: str, to: str, i: int) -> dict[str, float]:
+def one_round(host: str, port: int, helo: str, to: str, i: int, starttls: bool = False) -> dict[str, float]:
     msg = EmailMessage()
     msg["From"] = "timer@lab.test"
     msg["To"] = to
@@ -31,14 +33,22 @@ def one_round(host: str, port: int, helo: str, to: str, i: int) -> dict[str, flo
 
     ms: dict[str, float] = {}
     t = time.perf_counter()
-    # local_hostname dena zaroori: warna smtplib getfqdn() (DNS) karta hai
-    smtp = smtplib.SMTP(local_hostname=helo, timeout=30)
-    smtp.connect(host, port)                       # TCP + server ka "220" greeting
+    # local_hostname dena zaroori: warna smtplib getfqdn() (DNS) karta hai. Host constructor mein hi do:
+    # STARTTLS ko server ka naam chahiye hota hai (Python 3.14 khaali naam par ValueError deta hai)
+    smtp = smtplib.SMTP(host, port, local_hostname=helo, timeout=30)   # TCP + server ka "220" greeting
     ms["connect"] = (time.perf_counter() - t) * 1000
 
     t = time.perf_counter()
     smtp.ehlo()
     ms["ehlo"] = (time.perf_counter() - t) * 1000
+
+    t = time.perf_counter()
+    if starttls:                                   # handshake + dobara EHLO (lab cert self-signed: verify band)
+        ctx = ssl.create_default_context()
+        ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+        smtp.starttls(context=ctx)
+        smtp.ehlo()
+    ms["tls"] = (time.perf_counter() - t) * 1000
 
     t = time.perf_counter()
     smtp.mail("timer@lab.test")
@@ -62,6 +72,7 @@ def main() -> None:
     ap.add_argument("-n", type=int, default=3, help="kitni dafa (default 3)")
     ap.add_argument("--helo", default="timer.mailonix.test")
     ap.add_argument("--to", default="test@lab.test")
+    ap.add_argument("--starttls", action="store_true", help="TLS ke saath")
     args = ap.parse_args()
 
     print(f"{args.host}:{args.port}, {args.n} dafa (sab ms mein)")
@@ -69,7 +80,7 @@ def main() -> None:
     rounds = []
     for i in range(1, args.n + 1):
         try:
-            ms = one_round(args.host, args.port, args.helo, args.to, i)
+            ms = one_round(args.host, args.port, args.helo, args.to, i, args.starttls)
         except (OSError, smtplib.SMTPException) as exc:
             print(f"  {i}  FAIL: {type(exc).__name__}: {exc}")
             continue

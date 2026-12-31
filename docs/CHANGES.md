@@ -3,6 +3,31 @@
 Har tareeqa (email Mailonix tak aane ka raasta) apni tabdeeliyan khud laata hai. Yahan har PR ki
 tabdeeliyan us tareeqe ke neeche likhi hain jis ki wajah se aayin. Naya upar.
 
+## Tareeqa 1: Mailonix gateway (MX Mailonix par)
+
+### B5: gateway (`feat/b5-gateway`, 31 Dec 2026)
+
+| Tabdeeli | Kahan | Kyun |
+| --- | --- | --- |
+| Andar aane wali STARTTLS (cert/key `.env` se), TLS 1.2+ | `gateway/tls.py`, `smtp_server.py` | Internet par saada SMTP nahi chalta; Google TLS maang sakta hai |
+| `SMTP_REQUIRE_STARTTLS`: bina TLS RCPT par 530, trusted relay chhod kar | `smtp_server.py` | Sakhti switch se; company ka Postfix (Tareeqa 2) na toote |
+| `SMTP_REJECT_MODE=auto` (naya default): seedha internet / lab XCLIENT = 550, trusted relay (IP se) = quarantine | `smtp_server.py`, `actions.py` | Ek Mailonix par Tareeqa 1 aur 2 dono; system raasta dekh kar sahi kare (D3, Rafay) |
+| Domain ki tasdeeq: DNS TXT `mailonix-verify=<HMAC token>` | `gateway/domains.py`, `tenants.py` | Live mode sirf tasdeeq shuda domain; koi kisi aur ka domain na jor sake |
+| `tenants.py`: `--add-domain` TXT batata hai, `--txt`, `--check-domain`; live mein `--verified` mana | `scripts/tenants.py` | Portal (B3) se pehle intezam |
+| Live jaanch: TLS cert lazmi; `DELIVERY=mailpit` tab hi jab har verified company ka apna raasta ho | `smtp_server.py` `check_live_ready` | Gateway internet ke saamne; raasta har company ka (Google/M365) |
+| Lab cert: self-signed | `scripts/make_lab_cert.py` | Rehearsal mein asli STARTTLS |
+| `replay_eml --starttls`, `time_smtp --starttls` (`tls` khaana); replay ab server ka asal RCPT jawab dikhata hai (530, 550) | `gateway/replay.py`, `scripts/` | Rehearsal aur naap TLS ke saath |
+| `accepted` log mein `tls` / `plain` | `smtp_server.py` | Saaf dikhe ke baat encrypted thi |
+| DB: `org_domains.verified_at` | `db/models.py`, migration `f7f4ee1c6bb1` | Tasdeeq kab hui (audit, dobara jaanch) |
+| Library `dnspython` | `pyproject.toml` | DNS TXT |
+| Gateway kit (Google Inbound gateway, M365 connector + Enhanced Filtering, DNS) | `docs/GATEWAY-KIT.md` | Switch on karne ka din aaye to tayyar |
+| Settings `SMTP_TLS_CERT_FILE`, `SMTP_TLS_KEY_FILE`, `SMTP_REQUIRE_STARTTLS`, `DOMAIN_VERIFY_PREFIX`, `DNS_NAMESERVERS`, `DNS_TIMEOUT_SECONDS`; `SMTP_REJECT_MODE` mein `auto` | `config.py`, `.env.example` | Sab config se |
+
+Tests: 211 se 226 (`test_gateway.py`: STARTTLS, 530, auto ke chaar raaste, token, TXT, DNS errors, DB tasdeeq, lab cert).
+Yahan e2e: replay `--starttls --client-ip` → `tls`, block (fusion high → block) par 550; bina XCLIENT (127.0.0.1 = relay)
+quarantine; company ka raasta (Mailpit) par delivery. DNS ki asli tasdeeq yahan nahi chal saki (sandbox mein DNS nahi),
+tests nakli DNS se.
+
 ## Tareeqa 2: apna mail server (Postfix)
 
 ### B4: Postfix ke saath (`feat/b4-mailserver`, 29 Dec 2026)

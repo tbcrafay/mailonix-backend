@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import smtplib
+import ssl
 import time
 from dataclasses import dataclass
 from email.parser import BytesHeaderParser
@@ -40,7 +41,10 @@ def send_eml(
     client_ip: str | None = None,
     helo: str | None = None,
     timeout: float = 60.0,
+    starttls: bool = False,
+    tls_verify: bool = False,
 ) -> ReplayResult:
+    """`starttls`: pehle TLS (B5, Tareeqa 1 ki rehearsal). `tls_verify` band = self-signed lab cert bhi chalega."""
     header_from, header_rcpts = envelope_from_headers(raw)
     sender = mail_from if mail_from is not None else header_from
     rcpts = tuple(rcpt_to) or header_rcpts
@@ -51,6 +55,13 @@ def send_eml(
         # local_hostname dena zaroori: warna smtplib har dafa getfqdn() (DNS) karta hai, Windows par ~2 s
         with smtplib.SMTP(host, port, local_hostname=helo or "replay.mailonix.test", timeout=timeout) as smtp:
             smtp.ehlo()
+            if starttls:
+                ctx = ssl.create_default_context()
+                if not tls_verify:
+                    ctx.check_hostname = False
+                    ctx.verify_mode = ssl.CERT_NONE
+                smtp.starttls(context=ctx)
+                smtp.ehlo()
             if client_ip or helo:
                 attrs = " ".join(f"{k}={v}" for k, v in (("ADDR", client_ip), ("HELO", helo)) if v)
                 code, msg = smtp.docmd("XCLIENT", attrs)
@@ -59,9 +70,12 @@ def send_eml(
                 elif code != 250:
                     return ReplayResult(False, code, f"XCLIENT mana: {msg.decode(errors='replace')}", 0.0, sender, rcpts)
             smtp.mail(sender)
-            refused = [r for r in rcpts if smtp.rcpt(r)[0] not in (250, 251)]
+            replies = {r: smtp.rcpt(r) for r in rcpts}
+            refused = {r: rep for r, rep in replies.items() if rep[0] not in (250, 251)}
             if len(refused) == len(rcpts):
-                return ReplayResult(False, 550, f"saare recipients mana: {refused}", 0.0, sender, rcpts)
+                code, msg = next(iter(refused.values()))       # server ka asal jawab (maslan 550, 530)
+                return ReplayResult(False, code, f"saare recipients mana ({msg.decode(errors='replace')}): "
+                                    f"{list(refused)}", 0.0, sender, rcpts)
             start = time.perf_counter()
             code, msg = smtp.data(raw)
             hold_ms = (time.perf_counter() - start) * 1000

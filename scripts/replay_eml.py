@@ -32,6 +32,8 @@ def main() -> int:
     ap.add_argument("--from", dest="mail_from", help="envelope sender (MAIL FROM)")
     ap.add_argument("--to", action="append", default=[], help="envelope recipient (kai dafa de sakte ho)")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--starttls", action="store_true", help="pehle TLS (B5: Tareeqa 1 ki rehearsal)")
+    ap.add_argument("--tls-verify", action="store_true", help="server ka cert verify karo (lab self-signed par band)")
     args = ap.parse_args()
 
     if args.path.is_dir():
@@ -49,6 +51,7 @@ def main() -> int:
         r = send_eml(
             path.read_bytes(), host=args.host, port=args.port, mail_from=args.mail_from,
             rcpt_to=tuple(args.to), client_ip=args.client_ip, helo=args.helo,
+            starttls=args.starttls, tls_verify=args.tls_verify,
         )
         mark = "OK  " if r.ok else "FAIL"
         print(f"{mark} {path.name:<32} {r.hold_ms:7.1f} ms  {r.code}  {r.message[:70]}")

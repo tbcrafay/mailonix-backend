@@ -22,7 +22,8 @@ Internet --25--> company Postfix --content_filter + XFORWARD--> Mailonix :2525 -
    | `XFORWARD_TRUSTED_IPS` | company ke Postfix ka IP |
    | `DELIVERY` | `smtp` |
    | `SMTP_RELAY_HOST` / `SMTP_RELAY_PORT` | company Postfix ka wapsi wala darwaza, maslan `10.0.0.5` / `10026` |
-   | `SMTP_REJECT_MODE` | `quarantine` (after-queue). `reject` sirf agar company before-queue (step 3b) chune |
+   | `SMTP_REJECT_MODE` | `auto` (default): company Postfix (trusted IP) se aayi email par block = quarantine. Before-queue (step 3b) ho to `reject` |
+   | `SMTP_TLS_CERT_FILE` / `SMTP_TLS_KEY_FILE` | live mode mein lazmi (B5). Sirf private network ho to self-signed bhi chalega (`scripts/make_lab_cert.py`) |
    | `SMTP_TEMPFAIL_ON_DELIVERY_ERROR` | `true` |
    | `ENCRYPTION_KEY` | nayi chabi (laptop wali nahi) |
 
@@ -79,7 +80,9 @@ par:
   -o smtpd_proxy_filter=[MAILONIX_IP]:2525
   -o smtpd_proxy_timeout=120s
 ```
-aur Mailonix ke `.env` mein `SMTP_REJECT_MODE=reject`. After-queue ke saath `reject` kabhi nahi: Postfix email le
+aur Mailonix ke `.env` mein `SMTP_REJECT_MODE=reject` (`auto` company ke Postfix ko relay maan kar quarantine karta,
+kyunke Mailonix after-queue aur before-queue mein farq nahi dekh sakta). Agar isi Mailonix par koi after-queue company
+bhi ho to `reject` mat karo. After-queue ke saath `reject` kabhi nahi: Postfix email le
 chuka hota hai, 550 par woh bhejne wale ko bounce bhejta hai (jo aksar jaali address hota hai = backscatter).
 
 ## 4. Jaanch

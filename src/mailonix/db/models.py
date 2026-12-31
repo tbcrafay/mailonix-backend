@@ -5,6 +5,7 @@ Gate 1: users, emails, scan_results, signals. B2a (28 Dec, Gmail ke liye): organ
 emails mein org_id / channel / source_ref, email_actions (faisle par amal ka record).
 B2b (29 Dec, Gmail connector): gmail_mailboxes (jure hue Gmail mailboxes, encrypted token, sync ki halat).
 B4 (29 Dec, apna mail server): org_domains (domain -> company), smtp_routes (company ka wapsi ka raasta).
+B5 (31 Dec, gateway): org_domains.verified_at.
 
 Gateway aur API (WP6) dono yahi models istemal karte hain.
 Naya table ya column: pehle tech lead se baat, phir ek hi banda migration banaye.
@@ -247,8 +248,8 @@ class GmailMailbox(Base):
 class OrgDomain(Base):
     """Company ke email domains (B4). SMTP ki email ka recipient domain yahan se company tak le jata hai.
 
-    `verified`: domain company ka hi hai, is ki tasdeeq (aage DNS TXT se). Live mode mein sirf tasdeeq shuda
-    domain maane jate hain; rehearsal mein sab.
+    `verified`: domain company ka hi hai, is ki tasdeeq (B5: DNS TXT, gateway/domains.py). Live mode mein sirf
+    tasdeeq shuda domain maane jate hain; rehearsal mein sab. `verified_at`: kab (B5).
     """
 
     __tablename__ = "org_domains"
@@ -257,6 +258,7 @@ class OrgDomain(Base):
     org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("organizations.id", ondelete="CASCADE"))
     domain: Mapped[str] = mapped_column(String(253), unique=True)    # chhote harf, aakhri "." ke baghair
     verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))   # B5: tasdeeq kab hui
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (CheckConstraint("domain = lower(domain)", name="domain_lowercase"),)

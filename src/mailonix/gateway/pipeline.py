@@ -126,7 +126,7 @@ def build_pipeline(
         action=action or RelayAction(
             delivery or make_delivery(settings), name=f"relay_{settings.delivery}",
             routes=routes.delivery_for if routes is not None else None,
-            reject_capable=settings.smtp_reject_mode == "reject",
+            reject_capable=settings.smtp_reject_mode in ("auto", "reject"),
         ),
         scan_timeout_seconds=settings.scan_timeout_seconds,
     )
