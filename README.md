@@ -183,12 +183,43 @@ Mailpit mein email ke upar `Received: ... by mailonix.lab.test (Mailonix)` aur `
 | Anjaan domain | rehearsal: "default" company. live: RCPT par 550 |
 | Wapsi ka raasta | company ka `smtp_routes` (`tenants.py --route`), warna `.env` (`DELIVERY`, `SMTP_RELAY_*`) |
 | Aage na bhej sake | 451: Postfix email qatar mein rakh kar dobara bhejta hai (`SMTP_TEMPFAIL_ON_DELIVERY_ERROR`) |
-| Block | default quarantine. `SMTP_REJECT_MODE=reject` + before-queue darwaza (lab :2527) = 550 bhejne wale ko |
+| Block | `SMTP_REJECT_MODE=auto` (default): Postfix (trusted IP) se aayi = quarantine. `reject` + before-queue darwaza (lab :2527) = 550 bhejne wale ko |
 | Chakkar (loop) | 3 `X-Mailonix-Scan-Id` = 554 (Postfix ka 10026 darwaza filter ke baghair hona chahiye) |
 
 **Switch:** `SMTP_MODE=rehearsal` (laptop) ya `live`. Live mein proxy tab hi chalta hai jab `LAB_TRUST_XCLIENT=false`,
 `XFORWARD_TRUSTED_IPS` diye hon, kam az kam ek tasdeeq shuda domain ho aur `DELIVERY=smtp` ho.
 Asli company server par kya karna hai: `docs/VPS-KIT.md`.
+
+## Mailonix gateway (Tareeqa 1, B5)
+
+Company ka MX Mailonix par: internet se email seedha Mailonix aati hai, Mailonix connection khula rakh kar scan karta
+hai, phir Google Workspace / Microsoft 365 ko deta hai (`smtp_routes`). Design: "D3: Tareeqa 1" PDF.
+Rehearsal: replay = internet ka server (XCLIENT se asli IP), Mailpit = "Google".
+
+```
+replay --STARTTLS + XCLIENT--> Mailonix :2525 --(company ka raasta)--> Mailpit (Google ka kirdar)
+```
+
+**Chalana (lab):**
+```powershell
+alembic upgrade head                                    # org_domains.verified_at
+python scripts/make_lab_cert.py                         # ../secrets/lab_smtp.crt + .key (self-signed)
+# .env: SMTP_TLS_CERT_FILE=../secrets/lab_smtp.crt  SMTP_TLS_KEY_FILE=../secrets/lab_smtp.key
+python scripts/tenants.py --add-domain acme.test --org acme --org-name "Acme" --verified    # rehearsal
+python scripts/tenants.py --route acme --host 127.0.0.1 --port 1025                        # "Google" = Mailpit
+python -m mailonix.gateway.smtp_server                                                     # Terminal 1
+python scripts/replay_eml.py tests/samples --starttls --client-ip 203.0.113.9 --helo mail.evil.test --to ali@acme.test
+```
+Log mein `ip=203.0.113.9 (xclient) tls`.
+
+| Cheez | Kaise |
+| --- | --- |
+| TLS | `SMTP_TLS_CERT_FILE/KEY_FILE`; `SMTP_REQUIRE_STARTTLS` = bina TLS 530 (trusted relay chhod kar) |
+| Block (`auto`) | seedha internet se (ya lab XCLIENT) = 550 bhejne wale ko; company Postfix (trusted IP) se = quarantine |
+| Domain ki tasdeeq | `tenants.py --add-domain` / `--txt` TXT record batata hai, `--check-domain` DNS dekhta hai. Live sirf verified |
+| Google / Microsoft | `tenants.py --route acme --host aspmx.l.google.com --port 25 --tls starttls` (M365: `<tenant>.mail.protection.outlook.com`) |
+
+Company admin ke qadam (Google Inbound gateway, Microsoft connector, DNS): `docs/GATEWAY-KIT.md`.
 
 ## Checks
 

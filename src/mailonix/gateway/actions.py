@@ -3,7 +3,7 @@
 Policy ek AAM faisla deti hai (`ScanResult.action` = deliver / quarantine / block, aur `remediations`).
 Har raaste ki taqat alag hai, is liye amal har raaste ka adapter karta hai:
 
-    SMTP relay (Mailpit, company ka Postfix)      deliver, quarantine; reject (550) sirf SMTP_REJECT_MODE=reject
+    SMTP relay (Mailpit, Postfix, Google/M365)    deliver, quarantine; reject (550) jab SMTP_REJECT_MODE auto/reject
     Gmail API (B2b)                               label, spam, trash, banner copy; reject nahi
 
 Adapter ki `capabilities` batati hai ke woh kya kar sakta hai. Jo amal us ki taqat se bahar ho, adapter
@@ -30,10 +30,13 @@ from mailonix.gateway.delivery import Delivery
 
 log = logging.getLogger("mailonix.actions")
 
-# SMTP darwaza har email se pehle batata hai ke is waqt 550 dena mumkin hai ya nahi (B4). Sirf tab jab
-# SMTP_REJECT_MODE=reject ho AUR email ke saare recipients ek hi company ke hon (ek SMTP jawab sab ke liye
-# hota hai). Baqi har jagah (Gmail, tests) default False: block -> quarantine.
+# SMTP darwaza har email se pehle batata hai ke is waqt 550 dena mumkin hai ya nahi (B4, B5). Tab jab
+# email ke saare recipients ek hi company ke hon (ek SMTP jawab sab ke liye) AUR: SMTP_REJECT_MODE=reject, ya
+# auto aur email seedha internet se aayi (company ke Postfix se nahi). Baqi har jagah (Gmail, tests) default
+# False: block -> quarantine.
 SMTP_REJECT_ALLOWED: ContextVar[bool] = ContextVar("smtp_reject_allowed", default=False)
+# 550 na de sakne ki wajah (log/DB ke liye), SMTP darwaza bharta hai (B5: auto mode)
+SMTP_NO_REJECT_REASON: ContextVar[str] = ContextVar("smtp_no_reject_reason", default="")
 
 
 class Capability(StrEnum):
@@ -107,8 +110,7 @@ class RelayAction:
         if Capability.REJECT in self.capabilities and SMTP_REJECT_ALLOWED.get():
             return ActionRecord(self.name, requested, ActionOutcome.DONE, "reject (550 bhejne wale ko)",
                                 {"smtp_reply": 550, "held_at": parsed.raw_path})
-        why = ("SMTP_REJECT_MODE=quarantine (after-queue: 550 = backscatter)"
-               if Capability.REJECT not in self.capabilities
-               else "recipients kai companies ke: ek 550 sab ke liye nahi de sakte")
+        why = ("SMTP_REJECT_MODE=quarantine (550 band)" if Capability.REJECT not in self.capabilities
+               else SMTP_NO_REJECT_REASON.get() or "550 is waqt mumkin nahi")
         return ActionRecord(self.name, requested, ActionOutcome.DOWNGRADED, "block -> quarantine (inbox nahi gayi)",
                             {"held_at": parsed.raw_path, "why": why})

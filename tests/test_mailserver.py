@@ -10,7 +10,9 @@ import pytest
 
 from mailonix.config import Settings
 from mailonix.contracts import ActionOutcome, Disposition, ScanResult, Verdict
-from mailonix.gateway.actions import SMTP_REJECT_ALLOWED, ActionRecord, Capability, RelayAction
+from mailonix.gateway.actions import (
+    SMTP_NO_REJECT_REASON, SMTP_REJECT_ALLOWED, ActionRecord, Capability, RelayAction,
+)
 from mailonix.gateway.delivery import SmtpDelivery, make_delivery, received_header
 from mailonix.gateway.replay import send_eml
 from mailonix.gateway.smtp_server import (
@@ -259,14 +261,16 @@ async def test_relay_block_rejects_only_when_capable_and_allowed(tmp_path):
     p = _parsed(tmp_path)
     capable = RelayAction(FakeDelivery(), reject_capable=True)
     assert Capability.REJECT in capable.capabilities
+    why = SMTP_NO_REJECT_REASON.set("recipients kai companies ke")
     rec = await capable.apply(p, _result(Disposition.BLOCK))
+    SMTP_NO_REJECT_REASON.reset(why)
     assert rec.outcome is ActionOutcome.DOWNGRADED and "kai companies" in rec.detail["why"]
     token = SMTP_REJECT_ALLOWED.set(True)
     try:
         rec = await capable.apply(p, _result(Disposition.BLOCK))
         assert rec.outcome is ActionOutcome.DONE and rec.detail["smtp_reply"] == 550
         rec = await RelayAction(FakeDelivery()).apply(p, _result(Disposition.BLOCK))
-        assert rec.outcome is ActionOutcome.DOWNGRADED and "backscatter" in rec.detail["why"]
+        assert rec.outcome is ActionOutcome.DOWNGRADED and "quarantine" in rec.detail["why"]
     finally:
         SMTP_REJECT_ALLOWED.reset(token)
 
@@ -344,9 +348,17 @@ def test_received_header_without_ip(tmp_path):
 def test_live_guard_lists_problems(tmp_path):
     s = make_settings(tmp_path, smtp_mode="live", lab_trust_xclient=True, xforward_trusted_ips="")
     problems = check_live_ready(s, TenantResolver(s, loader=lambda v: {}))
-    assert len(problems) == 4
-    ok = make_settings(tmp_path, smtp_mode="live", delivery="smtp")
+    assert len(problems) == 4          # TLS, XCLIENT, trusted IPs, koi domain nahi
+    tls = dict(smtp_tls_cert_file="c.pem", smtp_tls_key_file="k.pem")
+    ok = make_settings(tmp_path, smtp_mode="live", delivery="smtp", **tls)
     assert check_live_ready(ok, TenantResolver(ok, loader=lambda v: DOMAINS)) == []
+    # DELIVERY=mailpit chalega agar har verified company ka apna raasta ho (maslan Google)
+    mp = make_settings(tmp_path, smtp_mode="live", **tls)
+    one_route = RouteBook(mp, loader=lambda: {ACME: {"host": "aspmx.l.google.com", "port": 25, "tls": "starttls"}})
+    problems = check_live_ready(mp, TenantResolver(mp, loader=lambda v: DOMAINS), one_route)
+    assert len(problems) == 1 and "1 company" in problems[0]
+    all_routes = RouteBook(mp, loader=lambda: {o: {"host": "h", "port": 25, "tls": "starttls"} for o in (ACME, BETA)})
+    assert check_live_ready(mp, TenantResolver(mp, loader=lambda v: DOMAINS), all_routes) == []
 
 
 # ---- DB ke saath (tables + asli loaders) ----

@@ -47,9 +47,25 @@ class Settings(BaseSettings):
     # Kin IPs/networks ka XFORWARD (asli bhejne wale ka IP/HELO) maana jaye: company ka Postfix / tunnel.
     # Comma se alag, CIDR bhi chalta hai. Inhi ko EHLO mein XFORWARD bataya jata hai.
     xforward_trusted_ips: str = "127.0.0.1,::1"
-    # Block par kya: quarantine (default, after-queue: backscatter se bachao) ya reject (550; sirf before-queue
-    # yani Postfix smtpd_proxy_filter ke saath).
-    smtp_reject_mode: Literal["quarantine", "reject"] = "quarantine"
+    # Block par kya (D3):
+    #   auto (default)  raasta dekh kar: seedha internet se (Tareeqa 1, ya lab XCLIENT) = 550; company ke Postfix
+    #                   (connection IP XFORWARD_TRUSTED_IPS mein, Tareeqa 2) = quarantine
+    #   quarantine      hamesha rok lo (550 kabhi nahi)
+    #   reject          hamesha 550 (sirf jab saari email before-queue ya seedha aaye)
+    smtp_reject_mode: Literal["auto", "quarantine", "reject"] = "auto"
+
+    # ---- Tareeqa 1: Mailonix gateway (B5) ----
+    # Andar aane wali STARTTLS: company ka cert aur key (PEM). Khaali = TLS band (sirf laptop). Lab ke liye
+    # scripts/make_lab_cert.py self-signed bana deta hai.
+    smtp_tls_cert_file: str = ""
+    smtp_tls_key_file: str = ""
+    # TLS ke baghair email na lo (530). Bharosemand relay (XFORWARD_TRUSTED_IPS) par lagu nahi.
+    smtp_require_starttls: bool = False
+    # Domain ki tasdeeq: DNS TXT "<prefix>=<token>"
+    domain_verify_prefix: str = "mailonix-verify"
+    # Tasdeeq ke liye DNS servers, comma se alag (khaali = system ka)
+    dns_nameservers: str = ""
+    dns_timeout_seconds: float = Field(default=5.0, gt=0)
     # Aage na bhej sake (ya scan se pehle kuch toote) to 451: bhejne wala (Postfix) baad mein dobara bhejta hai.
     smtp_tempfail_on_delivery_error: bool = True
     # Email mein itne `X-Mailonix-Scan-Id` pehle se hon to chakkar (loop) samjho: 554, dobara scan nahi

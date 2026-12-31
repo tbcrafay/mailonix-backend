@@ -16,6 +16,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable
+from datetime import datetime, timezone
 from uuid import UUID
 
 from sqlalchemy import select
@@ -104,6 +105,10 @@ class TenantResolver:
     def domain_count(self) -> int:
         return len(self._domains())
 
+    def verified_orgs(self) -> list[UUID]:
+        """Live mode mein sirf verified domains parhe jate hain, to yeh unhi ki companies hain."""
+        return sorted(set(self._domains().values()), key=str)
+
 
 class RouteBook:
     def __init__(self, settings: Settings, loader: RouteLoader = load_routes_from_db,
@@ -111,6 +116,9 @@ class RouteBook:
         self.settings, self._loader, self._vault = settings, loader, vault
         self._cache = _Cached(settings.tenant_cache_seconds, clock)
         self.default = make_delivery(settings)
+
+    def has_own_route(self, org_id: UUID) -> bool:
+        return org_id in self._cache.get(self._loader, "smtp_routes")
 
     def delivery_for(self, org_id: UUID | None) -> SmtpDelivery:
         route = self._cache.get(self._loader, "smtp_routes").get(org_id) if org_id else None
@@ -155,11 +163,36 @@ def add_domain(slug: str, domain: str, verified: bool = False, create_name: str 
         row = s.execute(select(OrgDomain).where(OrgDomain.domain == domain)).scalar_one_or_none()
         if row is not None and row.org_id != org.id:
             raise ValueError(f"{domain} pehle se kisi aur company ka hai")
+        when = datetime.now(timezone.utc) if verified else None
         if row is None:
-            s.add(OrgDomain(org_id=org.id, domain=domain, verified=verified))
-        else:
-            row.verified = verified
+            s.add(OrgDomain(org_id=org.id, domain=domain, verified=verified, verified_at=when))
+        elif row.verified != verified:
+            row.verified, row.verified_at = verified, when
         return org.id
+
+
+def domain_owner(domain: str) -> tuple[UUID, bool] | None:
+    """(company, verified) ya None."""
+    from mailonix.db import OrgDomain, session_scope
+    with session_scope() as s:
+        row = s.execute(select(OrgDomain).where(OrgDomain.domain == normalize_domain(domain))).scalar_one_or_none()
+        return None if row is None else (row.org_id, row.verified)
+
+
+def check_domain(domain: str, verifier) -> bool:
+    """DNS TXT dekh kar tasdeeq (gateway/domains.py). Mil jaye to verified + verified_at. Na mile to pehli halat
+    waisi hi (pehle se verified domain ka TXT hata diya ho to bhi abhi verified rehta hai; dobara jaanch baad mein)."""
+    from mailonix.db import OrgDomain, session_scope
+    domain = normalize_domain(domain)
+    owner = domain_owner(domain)
+    if owner is None:
+        raise LookupError(f"{domain} kisi company ka nahi (pehle --add-domain)")
+    if not verifier.check(owner[0], domain):
+        return False
+    with session_scope() as s:
+        row = s.execute(select(OrgDomain).where(OrgDomain.domain == domain)).scalar_one()
+        row.verified, row.verified_at = True, datetime.now(timezone.utc)
+    return True
 
 
 def remove_domain(domain: str) -> bool:
@@ -204,7 +237,7 @@ def overview() -> list[dict]:
             route = s.execute(select(SmtpRoute).where(SmtpRoute.org_id == org.id)).scalar_one_or_none()
             out.append({
                 "slug": org.slug, "name": org.name, "id": org.id,
-                "domains": [(d.domain, d.verified) for d in domains],
+                "domains": [(d.domain, d.verified, d.verified_at) for d in domains],
                 "route": None if route is None else
                 f"{route.host}:{route.port} tls={route.tls}" + (f" login={route.username}" if route.username else ""),
             })
